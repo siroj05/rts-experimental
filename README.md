@@ -186,7 +186,7 @@ Unit Fraksi 2 dibuat di `gamedata/fraksi2.lua` dengan menyalin def padanannya di
 - Engineer Tank (tapak 3×3) menggantikan Engineer Bot. Unit ini dibuat di HQ dan Vehicle Factory.
 - Batas tembak elevasi mengikuti padanannya di Fraksi 1. Laras model sendiri tetap dibatasi rig.
 
-**Heavy Tank** adalah unit khusus Fraksi 2:
+**Heavy Tank** ada di kedua fraksi sejak 2026-11-28. Model F1 dua laras dari Codex dipasang lewat `blender-assets/fraksi-1/heavy-tank-f1-review/ekspor_heavy_tank_f1.py`, `siapkan_recoil_heavy_tank_f1.py`, dan `tools/pasang_heavy_tank_f1.py`. Model hidupnya 5.398 segitiga tersimpan (4 fase track per sisi), bangkai 1.446. Definisinya di `gamedata/unit/heavy_tank.lua`, dan Heavy Tank F2 menjadi padanannya. Statistik kedua versi sama, hanya meriamnya beda: F1 2 × 105 damage per 3,5 detik, F2 3 × 70. Ringkasan versi F2:
 
 - Statistik: 2.000 HP, 450 besi dan 1.575 energi, 4 m/detik.
 - Meriam: tiga laras yang menembak bergantian dalam satu burst, 3 × 70 damage setiap 3,5 detik, jangkauan 38 m.

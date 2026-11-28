@@ -461,6 +461,7 @@ for _, ud in pairs(UnitDefs) do
         ikonUnit[ud.name] = ikonUnit[ud.name] or ikonUnit[dasar]
     end
 end
+peran.heavy_tank, ikonUnit.heavy_tank = "Assault tank", "tank"
 peran.heavy_tank_f2, ikonUnit.heavy_tank_f2 = "Assault tank", "tank"
 local function simbol(def, x, y, side, c)
     local nama = def and ikonUnit[def.name]

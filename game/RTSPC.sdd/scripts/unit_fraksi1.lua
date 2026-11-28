@@ -2,11 +2,12 @@ local sp = Spring
 local def = UnitDefs[sp.GetUnitDefID(unitID)]
 local rigF1 = VFS.Include("gamedata/rig_fraksi1.lua")
 local rig = rigF1[def.name] or VFS.Include("gamedata/rig_fraksi2.lua")[def.name]
+    or VFS.Include("gamedata/" .. def.name .. "-rig.lua") -- unit di luar dua tabel di atas (Heavy Tank F1)
 -- Batas elevasi untuk boleh menembak. Laras model tetap dibatasi rig sendiri (rig.min/max), tetapi Fraksi 2 memakai
 -- batas tembak padanannya di Fraksi 1 supaya statistik cermin (uji 2026-11-28: rig Heavy -3° dan Medium F2 -5°
 -- menolak sasaran di bawah lereng, -8,5°). Medium Tank Fraksi 1 memakai ±10° di scripts/medium_tank.lua.
 local batasTembak = rig
-local dasarNama = def.customParams.dasar or (def.name == "heavy_tank_f2" and "medium_tank")
+local dasarNama = def.customParams.dasar or (def.name == "heavy_tank" and "medium_tank")
 if dasarNama then batasTembak = rigF1[dasarNama] or {min = -10, max = 10} end
 if dasarNama == "medium_tank" then batasTembak = {min = -10, max = 10} end
 local tembakMin = math.rad(batasTembak.min or -20)

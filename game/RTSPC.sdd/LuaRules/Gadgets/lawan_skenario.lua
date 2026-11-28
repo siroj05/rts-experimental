@@ -42,7 +42,7 @@ end
 local tempurSet = {}
 for _, id in ipairs(tempur) do tempurSet[id] = true end
 local berat = {}
-for _, n in ipairs({"medium_tank", "tank_ringan", "medium_tank_destroyer", "heavy_tank_f2"}) do
+for _, n in ipairs({"medium_tank", "tank_ringan", "medium_tank_destroyer", "heavy_tank"}) do
     for _, id in ipairs(fraksi.semua(n)) do berat[id] = true end
 end
 
@@ -52,8 +52,8 @@ local bobotKendaraan = {
     {nama = "tank_ringan", dasar = 3, lawanBerat = 0, lawanRingan = .25},
     -- Destroyer: counter tank berat (2026-11-26: dasar 1 -> 1,5, per tank berat .45 -> .7; dulu ±4% produksi).
     {nama = "medium_tank_destroyer", dasar = 1.5, lawanBerat = .7, lawanRingan = 0},
-    -- Heavy Tank: khusus Fraksi 2 (🟡 2026-11-28).
-    {nama = "heavy_tank_f2", dasar = 1.5, lawanBerat = .3, lawanRingan = .1},
+    -- Heavy Tank: kedua fraksi (🟡 2026-11-28).
+    {nama = "heavy_tank", dasar = 1.5, lawanBerat = .3, lawanRingan = .1},
     {nama = "pengintai", dasar = 1, lawanBerat = 0, lawanRingan = .1, maks = 2},
     -- Artileri: + per bangunan pertahanan musuh terlihat dan per radar jauh sendiri (dijaga artileri), maks naik juga.
     {nama = "artileri_ringan", dasar = 1.5, lawanBerat = .05, lawanRingan = .05, lawanMenara = .6, perRadar = .8, maks = 4},

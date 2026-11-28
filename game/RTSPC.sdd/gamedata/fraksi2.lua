@@ -16,7 +16,7 @@ local padanan = {
     robot_infanteri_f2 = "robot_infanteri", robot_roket_f2 = "robot_roket",
     inti_komando_f2 = "inti_komando", pabrik_kendaraan_f2 = "pabrik_kendaraan", pabrik_robot_f2 = "pabrik_robot",
     menara_pertahanan_f2 = "menara_pertahanan", gudang_f2 = "gudang", tiang_relay_f2 = "tiang_relay",
-    gardu_f2 = "gardu", artileri_ringan_f2 = "artileri_ringan",
+    gardu_f2 = "gardu", artileri_ringan_f2 = "artileri_ringan", heavy_tank_f2 = "heavy_tank",
 }
 local versi = {}
 for kunci, dasar in pairs(padanan) do versi[dasar] = kunci end
@@ -122,29 +122,18 @@ return function(units, weapons, movement, armor)
     setel(units.pabrik_robot_f2, "description", "Produces Infantry and Rocket Robots")
     local pabrik = units.pabrik_kendaraan_f2.buildOptions
     table.insert(pabrik, 1, "tank_insinyur_f2")
-    table.insert(pabrik, 4, "heavy_tank_f2")
 
-    -- 🟡 Heavy Tank: 1,5x biaya Medium, 1,67x HP, 1,36x DPS, lebih lambat. Tiga laras menembak bergantian.
-    local berat = salin(units.medium_tank)
-    berat.name, berat.description = "Heavy Tank", "Slow triple-barrel assault tank"
-    berat.objectname, berat.buildPic, berat.script = "heavy-tank-f2.glb", "heavy-tank-f2.png", "unit_fraksi1.lua"
-    berat.movementclass = "heavy_tank_f2"
-    berat.maxdamage, berat.metalcost, berat.energycost, berat.buildtime = 2000, 450, 1575, 1050
-    berat.footprintx, berat.footprintz = 3, 3
-    berat.speed = 32                    -- 4 m/detik
-    berat.turnrate = 65536 / 5 / 30     -- 72°/detik
-    berat.customparams = {duduki = "1", fraksi = "2", turret_speed = "100", ganti_moncong = "tembak"}
-    berat.weapons = {{name = "rts_meriam_berat", onlytargetcategory = "DARAT"}}
-    tumbukan(berat, "heavy_tank_f2")
-    units.heavy_tank_f2 = berat
-    movement[#movement + 1] = {name = "heavy_tank_f2", footprintx = 3, footprintz = 3, speedmodclass = 0,
-        maxslope = 28, maxwaterdepth = 0}
-    local meriam = salin(weapons.rts_meriam_medium)
+    -- Heavy Tank F2: padanan Heavy Tank F1 (gamedata/unit/heavy_tank.lua), statistik sama. Senjata tiga laras
+    -- 3 x 70 per 3,5 detik (F1 dua laras 2 x 105), bergantian tiap tembakan.
+    local berat = units.heavy_tank_f2
+    setel(berat, "description", "Slow triple-barrel assault tank")
+    setel(berat, "movementClass", "tank_f2")
+    berat.weapons = {{name = "rts_meriam_berat_f2", onlytargetcategory = "DARAT"}}
+    local meriam = salin(weapons.rts_meriam_berat)
     meriam.name = "Heavy Triple Cannon"
     meriam.damage = {default = 70}
-    meriam.burst, meriam.burstrate, meriam.reloadtime = 3, .2, 3.5
-    meriam.areaofeffect = 24
-    weapons.rts_meriam_berat = meriam
+    meriam.burst, meriam.burstrate = 3, .2
+    weapons.rts_meriam_berat_f2 = meriam
 
     -- Rocket Pods Robot Roket Fraksi 2 (✅ user 2026-11-28: "8 kali nembak, 4 kiri 4 kanan roketnya lebih kecil asepnya
     -- lebih tipis tpi kekuatanya ada pada attack speed"). 🟡 Sekali tembak 8 roket kecil bergantian kiri-kanan dalam
@@ -175,6 +164,5 @@ return function(units, weapons, movement, armor)
         end
         for _, nama in ipairs(tambah) do kelas[#kelas + 1] = nama end
     end
-    table.insert(armor.berat, "heavy_tank_f2")
     return padanan
 end
