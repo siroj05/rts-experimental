@@ -45,11 +45,12 @@ local bangunan = {
         yardMap = "h" .. ("oooooooooooooooo"):rep(5) .. ("ooooccccoooooooo"):rep(11),
     },
     ekstraktor_besi = {
-        name = "Iron Extractor", description = "Place on an iron deposit. Produces 2.5 iron per second while powered",
+        name = "Iron Extractor", description = "Place on an iron deposit. Produces 2.5 iron per second",
         objectname = "ekstraktor-besi.glb", script = "bangunan_statis.lua", buildPic = "ekstraktor-besi.png", category = "DARAT",
         health = 600, metalCost = 50, energyCost = 150, buildTime = 300,
         footprintx = 4, footprintz = 4, sightDistance = 200, levelGround = false, maxSlope = 8,
-        onoffable = true, activateWhenBuilt = true, makesMetal = 2.5, energyUpkeep = 3,
+        -- Tanpa upkeep energi (✅ user 2026-11-29: "hapus sistem bangunan menyerap energi").
+        onoffable = true, activateWhenBuilt = true, makesMetal = 2.5,
     },
     pompa_minyak = {
         name = "Oil Pump", description = "Produces 10 energy per second",
@@ -62,7 +63,7 @@ local bangunan = {
 
 local pelengkap = {
     {"tiang_relay", "Relay Mast", "Extends power from the Command Core", 250, 15, 37, 3, 4, 20},
-    {"gardu", "Substation", "Powers nearby buildings using 5 energy/s", 600, 60, 150, 8, 4, 20},
+    {"gardu", "Substation", "Powers nearby buildings", 600, 60, 150, 8, 4, 20},
     {"gudang", "Depot", "Stores 3,000 iron and 500 energy", 1500, 100, 225, 12, 8, 25},
     {"radar", "Radar", "Reveals enemy radar contacts while powered", 600, 60, 375, 12, 4, 40},
     {"menara_pertahanan", "Defense Tower", "Fires HE bursts at ground targets while powered", 2000, 200, 600, 22, 4, 100},

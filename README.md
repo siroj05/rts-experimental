@@ -74,7 +74,7 @@ Tekan **Esc** saat bermain lalu pilih **Settings** untuk mengatur volume, jarak 
 
 1. Pilih **Engineer Bot**, klik **Vehicle Factory** dan pilih lahan datar yang cukup luas. Putar arah bangunan dengan **[** atau **]** dan sisakan jalan di depan pintu.
 2. Buka **Production** di pabrik. **Vehicle Factory** memproduksi Light Tank, Medium Tank, Tank Destroyer, Scout Halftrack, dan Light Artillery. **Robot Factory** memproduksi Engineer Bot, Infantry Robot, dan Rocket Robot. Klik kanan medan saat pabrik dipilih untuk menentukan titik kumpul.
-3. Tempatkan **Iron Extractor** pada penanda kuning. Ekstraktor menempel ke pusat ladang, satu per ladang. Ekstraktor aktif memberi 2,5 besi/detik dengan biaya 3 energi/detik.
+3. Tempatkan **Iron Extractor** pada penanda kuning. Ekstraktor menempel ke pusat ladang, satu per ladang. Ekstraktor aktif memberi 2,5 besi/detik. Bangunan tidak memakai energi sejak 2026-11-29.
 4. Tempatkan **Oil Pump** di lahan datar untuk menambah 10 energi/detik. Markas sendiri memberi 1 besi dan 15 energi/detik serta bisa melatih Insinyur pengganti.
 
 Setiap tim mulai dengan satu Inti Komando, satu Insinyur, 800 besi dan 2.600 energi. Lawan AI membangun pabrik kendaraan, pompa, hingga dua ekstraktor, dan pabrik robot saat stok cukup. Pabrik AI memilih jenis pasukan yang terjangkau dari daftar produksinya. Jika insinyurnya hancur dan markas masih ada, lawan dapat membuat pengganti.
@@ -165,7 +165,7 @@ Setiap loop 4 detik dibagi menjadi 16 potongan WAV dengan peralihan 100 ms. Untu
 
 Daftar aktif V2 berisi **8 unit dan 10 bangunan**. `tools/impor_bangunan_fraksi1.py` mengimpor model Gardu, Gudang, Radar, Tiang Relay, dan Menara Pertahanan, serta bangkai seluruh bangunan. Semua bangunan selain Inti Komando tersedia lewat **Build** pada Engineer Bot. Inti Komando ada di awal ronde dan memproduksi Engineer Bot. Daftar produksi kedua pabrik mengikuti V2.
 
-Tiang Relay memperluas jaringan dari Command Core. Substation memberi listrik lokal dengan biaya 5 energi/detik. Radar dan Defense Tower memerlukan sambungan dan energi, sedangkan Depot menambah simpanan 3.000 besi dan 500 energi. Ini port fungsi roster. Pabrik dan ekstraktor memakai aturan energi V3 yang sudah ada, dan AI memakai rencana pembangunan Bukit yang sama. Model pompa dan ekstraktor memakai pose statis.
+Tiang Relay memperluas jaringan dari Command Core. Substation memberi listrik lokal. Radar dan Defense Tower memerlukan sambungan ke jaringan daya, tetapi tidak memakai energi (sejak 2026-11-29), sedangkan Depot menambah simpanan 3.000 besi dan 500 energi. Ini port fungsi roster. Pabrik dan ekstraktor memakai aturan energi V3 yang sudah ada, dan AI memakai rencana pembangunan Bukit yang sama. Model pompa dan ekstraktor memakai pose statis.
 
 Di Central Hill, uji roster memverifikasi kelima bangunan dapat dibangun, penambahan kapasitas Depot, putaran dan jangkauan deteksi Radar, tembakan Menara, putus sambung jaringan, dan bangkai 10 bangunan. Uji klik HUD memeriksa sembilan kartu Build, dan regresi produksi memverifikasi kedelapan unit keluar dari pabrik.
 

@@ -7,7 +7,8 @@ local sp, defs = Spring, UnitDefNames
 local markas, relay, gardu = defs.inti_komando.id, defs.tiang_relay.id, defs.gardu.id
 local radar, menara = defs.radar.id, defs.menara_pertahanan.id
 local cakupan = {[markas] = tonumber(defs.inti_komando.customParams.radius_zona), [relay] = 24 * 8, [gardu] = 19 * 8}
-local biaya = {[gardu] = 5, [radar] = 4, [menara] = 5}
+-- Bangunan yang ikut jaringan daya (tidak lagi memakai energi sejak 2026-11-29).
+local biaya = {[gardu] = 0, [radar] = 0, [menara] = 0}
 -- Bangunan Fraksi 2 memakai aturan padanannya (gamedata/fraksi.lua).
 local dasar = VFS.Include("gamedata/fraksi.lua").dasar
 local jaringan, aktif = {}, {}
@@ -32,7 +33,9 @@ local function dayaTim(units)
         elseif def == relay then
             relays[#relays + 1] = unit
         elseif def == gardu then
-            local nyala = sp.UseUnitResource(unit.id, "e", biaya[def])
+            -- Bangunan tidak lagi memakai energi (✅ user 2026-11-29: "hapus sistem bangunan menyerap energi"); daya
+            -- hanya soal jangkauan jaringan.
+            local nyala = true
             status(unit, nyala)
             if nyala then beban[#beban + 1] = unit end
         else
@@ -62,7 +65,7 @@ local function dayaTim(units)
             local nyala = false
             for _, a in ipairs(sumber) do
                 if dekat(a, unit, cakupan[a.def]) then
-                    nyala = sp.UseUnitResource(unit.id, "e", biaya[unit.def])
+                    nyala = true
                     break
                 end
             end

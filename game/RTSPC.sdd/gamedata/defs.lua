@@ -88,8 +88,8 @@ end
 -- turun dengan rasio yang sama.
 if skenario == "kapur" then
     local e = units.ekstraktor_besi
-    e.makesMetal, e.energyUpkeep = 1.5, 1.8
-    e.description = "Place on an iron deposit. Produces 1.5 iron per second while powered"
+    e.makesMetal = 1.5
+    e.description = "Place on an iron deposit. Produces 1.5 iron per second"
 end
 
 -- Unit tidak terlempar oleh ledakan (✅ user 2026-11-26: "unit ga bisa terlempar"). Impuls Recoil
