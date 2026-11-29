@@ -174,6 +174,10 @@ end
 -- r: radius elmo; life: detik; kuat: pengali terang. Kedip di 0,08 detik pertama, lalu padam kuadratik.
 local cahayaL = {}
 local function cahaya(t, x, z, r, life, kuat)
+    -- Lampu deferred (pasca_proses.lua) menerangi tanah dan badan unit; piringan tanah hanya cadangan.
+    if GG.lampuLedakan and GG.lampuLedakan(t, x, sp.GetGroundHeight(x, z) + r * .3, z, r, life, (kuat or 1) * 1.3) then
+        return
+    end
     add(cahayaL, 64, {born = t, life = life, x = x, z = z, r = r, kuat = kuat or 1})
 end
 
@@ -242,7 +246,7 @@ local function death(_, x, y, z, k, id, frame, bangunan)
     -- Lapisan gaya BAR: kilat tanah oranye + putih, cincin, percikan garis (demo Blender unit 1,4 / bangunan 3).
     kilatTanah(t, 1.2, x, z, 4 * s, false)
     kilatTanah(t, .7, x, z, 3 * s, true)
-    cahaya(t, x, z, (bangunan and 14 or 10) * s, bangunan and 1.1 or .75, bangunan and 1.6 or 1.2)
+    cahaya(t, x, z, (bangunan and 30 or 24) * s, bangunan and 1.1 or .8, bangunan and 3.2 or 2.6)
     kilatTanah(t, bangunan and .5 or .35, x, z, (bangunan and 6 or 5) * s, false, true)
     percikanGaris(t, x, cy, z, bangunan and 42 or 25, (bangunan and 16 or 14) * elmo, r)
     if bangunan then
@@ -290,7 +294,7 @@ local function impact(_, x, y, z, projectile, kecil, tanah, frame)
         end
     end
     -- Lapisan gaya BAR: kilat tanah (hanya kena tanah), cincin untuk peluru besar, percikan garis.
-    if not kecil then cahaya(t, x, z, 5 * elmo, .35, .8) end
+    if not kecil then cahaya(t, x, z, 12 * elmo, .35, .8) end
     if tanah then
         kilatTanah(t, kecil and .5 or .75, x, z, (kecil and 1.1 or 2.2) * elmo, false)
         if not kecil then kilatTanah(t, .35, x, z, 3.5 * elmo, false, true) end
