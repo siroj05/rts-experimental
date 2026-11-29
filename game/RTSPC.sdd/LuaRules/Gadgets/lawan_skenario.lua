@@ -163,8 +163,19 @@ local function buatPengendali(tim, rencana)
         if def == pabrik then jumlah = math.min(jumlah, tingkat.pabrik) end
         -- Ekstraktor tanpa kuota (✅ user 2026-11-28: "ai tetap rakus ekpansi tanpa kuota tanpa ngurangi apapun,
         -- tujuannya ai ingin lebih kaya untuk bisa membeli alat tempur yang lebih kuat"); ekspansi lanjut di bawah.
-        if def == menara then jumlah = math.min(jumlah, tingkat.menara or 0) end
+        if def == menara and tingkat.menara ~= false then jumlah = math.min(jumlah, tingkat.menara or 0) end
         rencanaBangun[#rencanaBangun + 1] = {def = def, jumlah = jumlah}
+    end
+    -- Jumlah bangunan untuk kuota. Menara gratis awal (rules param menara_gratis, mulai_skenario) tidak dihitung
+    -- (✅ user 2026-11-29: "gratis ga di hitung jatah").
+    -- Batas menara base: angka per tingkat; false = tanpa jatah (Hard, Brutal).
+    local batasMenara = tingkat.menara == false and math.huge or (tingkat.menara or 0)
+    local function punya(def)
+        local n = 0
+        for _, u in ipairs(sp.GetTeamUnitsByDefs(tim, def)) do
+            if sp.GetUnitRulesParam(u, "menara_gratis") ~= 1 then n = n + 1 end
+        end
+        return n
     end
 
     local aktif, sekutu
@@ -769,10 +780,10 @@ local function buatPengendali(tim, rencana)
                     end
                 end
                 -- Markas diserang (20 detik terakhir, dalam 900 elmo): menara didahulukan sampai kuota tingkat.
-                local nMenara = #sp.GetTeamUnitsByDefs(tim, menara) + (dipesan[menara] or 0)
+                local nMenara = punya(menara) + (dipesan[menara] or 0)
                 local energiCukup = true -- bangunan tidak memakai energi sejak 2026-11-29
                 if not selesai and serangan and frame - serangan.frame < 20 * Game.gameSpeed
-                    and jarak2(serangan.x, serangan.z, bx, bz) < 900^2 and nMenara < (tingkat.menara or 0)
+                    and jarak2(serangan.x, serangan.z, bx, bz) < 900^2 and nMenara < batasMenara
                     and energiCukup and mampu(menara, .5) then
                     local x, y, z = cariMenara()
                     if x then
@@ -783,14 +794,14 @@ local function buatPengendali(tim, rencana)
                 end
                 local kurang = false -- rencana bangun masih punya item yang bisa dibangun (radar menunggu)
                 for _, b in ipairs(rencanaBangun) do
-                    local ada = #sp.GetTeamUnitsByDefs(tim, b.def) + (dipesan[b.def] or 0)
+                    local ada = punya(b.def) + (dipesan[b.def] or 0)
                     if ada < b.jumlah and not gagalDilapor[b.def] and (b.def ~= menara or energiCukup) then kurang = true end
                 end
                 if not selesai then
                     for _, b in ipairs(rencanaBangun) do
                         local boleh = (not pulih or b.def == pulih or b.def == ekstraktor or b.def == pompa)
                             and (b.def ~= menara or energiCukup)
-                        local ada = #sp.GetTeamUnitsByDefs(tim, b.def) + (dipesan[b.def] or 0)
+                        local ada = punya(b.def) + (dipesan[b.def] or 0)
                         if boleh and ada < b.jumlah then
                             if mampu(b.def, .5) then
                                 local x, y, z = tempatBangun(b)

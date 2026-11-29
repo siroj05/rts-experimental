@@ -614,7 +614,7 @@ local function gambarTombol(r, mx, my)
         teks("No orders available for this unit.", x, y + 66, 13, warna.redup)
     elseif tab == "bangun" then
         local bantuan = data.pabrik and "Click to queue · Right-click card to remove · Right-click ground to rally"
-            or "Select a building, then choose a site · [ ] Rotate"
+            or "Select a building, then choose a site · R Rotate"
         teks(bantuan, x, y + 15, 11, warna.redup)
     end
     local total = 0

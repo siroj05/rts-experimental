@@ -36,6 +36,7 @@ local function kembaliSkirmish() Spring.Reload("") end
 local dariSkirmish = opsi.kembali_menu == "1" and not Spring.IsReplay()
 local menuJeda = dariSkirmish and VFS.Include("LuaUI/menu_jeda.lua")
 local esc = Spring.GetKeyCode("escape")
+local tombolPutar = Spring.GetKeyCode("r")
 local profiles = VFS.Include("gamedata/profil_ai.lua")
 local ekstraktor
 for id, def in pairs(UnitDefs) do
@@ -127,6 +128,14 @@ function MouseWheel()
 end
 
 function KeyPress(key, _, ulang)
+    -- R memutar bangunan 90 derajat saat sedang memasang (✅ user 2026-11-29: "tombol r untuk rotate bangunan").
+    if key == tombolPutar and shown and not (menuJeda and menuJeda.terbuka) then
+        local _, cmd = Spring.GetActiveCommand()
+        if cmd and cmd < 0 then
+            if not ulang then Spring.SetBuildFacing((Spring.GetBuildFacing() + 1) % 4) end
+            return true
+        end
+    end
     if not menuJeda or not shown then return false end
     if menuJeda.terbuka then return menuJeda.KeyPress(key, ulang) end
     if key ~= esc or baca("titik_pemenang") ~= -1 then return false end

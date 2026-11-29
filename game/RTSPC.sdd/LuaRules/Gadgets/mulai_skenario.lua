@@ -17,6 +17,41 @@ local function buat(nama, x, z, hadap, tim)
         "Failed to spawn " .. nama)
 end
 
+-- Menara pertahanan awal (✅ user 2026-11-29: "setiap tim dapet menara pertahanan 1 di base nya masing masing").
+-- Dipasang di dalam zona daya markas (radius 368), menghadap ke tengah peta, menjauhi insinyur dan tank awal. Kalau
+-- titik pertama terhalang, sudut digeser bergantian kiri/kanan sampai ketemu lahan yang sah.
+local function menaraAwal(nama, x, z, team, awal)
+    local def = UnitDefNames[nama]
+    if not def then return end
+    local cx, cz = Game.mapSizeX / 2 - x, Game.mapSizeZ / 2 - z
+    local dasar = math.atan2(cz, cx)
+    -- hadap ke tengah peta: 0 = +z, 1 = +x, 2 = -z, 3 = -x
+    local hadap = math.abs(cx) > math.abs(cz) and (cx > 0 and 1 or 3) or (cz > 0 and 0 or 2)
+    local hindari = {awal.insinyur, awal.tank}
+    local ladang = skenario.ladang or {}
+    for _, jarak in ipairs({150, 190, 120}) do
+        for i = 0, 12 do
+            local a = dasar + (i % 2 == 0 and 1 or -1) * math.ceil(i / 2) * .35
+            local bx, by, bz = Spring.Pos2BuildPos(def.id, x + math.cos(a) * jarak, 0, z + math.sin(a) * jarak)
+            local bebas = true
+            for _, o in ipairs(hindari) do
+                if o and (x + o[1] - bx)^2 + (z + o[2] - bz)^2 < 70^2 then bebas = false end
+            end
+            -- Jangan menutup deposit besi (ekstraktor harus tetap bisa dipasang).
+            for _, t in ipairs(ladang) do
+                if (t[1] - bx)^2 + (t[2] - bz)^2 < 64^2 then bebas = false end
+            end
+            if bebas and Spring.TestBuildOrder(def.id, bx, by, bz, hadap) == 2 then
+                local id = buat(nama, bx, bz, hadap, team)
+                -- Tanda menara gratis: tidak dihitung kuota menara AI (lawan_skenario punya()).
+                Spring.SetUnitRulesParam(id, "menara_gratis", 1)
+                return id
+            end
+        end
+    end
+    Spring.Echo("RTS_V3 starting tower: no free spot for team " .. team)
+end
+
 function gadget:GameStart()
     for i, awal in ipairs(skenario.awal) do
         local team = i - 1
@@ -33,6 +68,7 @@ function gadget:GameStart()
                 local tanda = i == 1 and 1 or -1
                 buat(k("medium_tank"), x + tanda * skenario.tankAwal[1], z + tanda * skenario.tankAwal[2], facing, team)
             end
+            menaraAwal(k("menara_pertahanan"), x, z, team, awal)
             local hq = UnitDefNames.inti_komando
             Spring.SetTeamResource(team, "ms", hq.metalStorage)
             Spring.SetTeamResource(team, "es", hq.energyStorage)
