@@ -50,7 +50,7 @@ if gadgetHandler:IsSyncedCode() then
         if weapon ~= deathWeapon or not owner then return false end
         local def = UnitDefs[sp.GetUnitDefID(owner)]
         if not def then return false end
-        SendToUnsynced(deathEvent, x, y, z, skala(def), owner, sp.GetGameFrame())
+        SendToUnsynced(deathEvent, x, y, z, skala(def), owner, sp.GetGameFrame(), def.speed == 0)
         return true
     end
     function gadget:FeatureCreated(id)
@@ -144,6 +144,39 @@ local function asapMeriam(r, t, x, y, z, dx, dy, dz, k, samping)
     end
 end
 
+-- ===== Lapisan ledakan gaya BAR (✅ user 2026-11-29: "oke integrasikan ke game"; demo
+-- blender-assets/fraksi-1/efek/ledakan, profil-ledakan.json). Teknik dari CEG BAR effects/generic*explosion.lua,
+-- ditulis ulang: kilat tanah oranye + putih, cincin gelombang kejut, percikan garis "-" searah gerak. Digambar
+-- dengan segitiga berwarna per titik dan blending aditif, tanpa tekstur.
+local kilat, garis = {}, {}
+
+-- Kilat tanah: cakram mendatar memudar ke tepi, mengecil 35% sepanjang umur. cincin=true: gelombang kejut melebar.
+local function kilatTanah(t, life, x, z, r, putih, cincin)
+    add(kilat, 300, {born = t, life = life, x = x, z = z, y = sp.GetGroundHeight(x, z) + 1.5, r = r,
+        putih = putih, cincin = cincin})
+end
+
+-- Percikan garis "-": balistik, ekor sepanjang 0,09 detik lintasan, warna api yang padam.
+local function percikanGaris(t, x, y, z, n, laju, r)
+    for _ = 1, n do
+        local a, naik = r(0, tau), r(.2, 1.3)
+        local h = math.sqrt(1 + naik * naik)
+        local v = laju * r(.5, 1.25)
+        add(garis, 900, {born = t + r(0, .06), life = r(.35, .9), x = x, y = y, z = z,
+            vx = math.cos(a) / h * v, vy = naik / h * v, vz = math.sin(a) / h * v, w = r(.25, .4)})
+    end
+end
+
+-- Cahaya dinamis per ledakan (✅ user 2026-11-29: "buat sistem cahaya dinamis per ledakan"). Lampu bawaan Recoil
+-- (Spring.AddMapLight/AddModelLight) diuji A/B 2026-11-29 dan tidak mengubah gambar sama sekali, jadi cahaya digambar
+-- sendiri: piringan mengikuti permukaan tanah dengan blending perkalian (DST_COLOR, ONE) -> warna = tanah x (1 + c).
+-- Tanah terang menyala lebih kuat, tanah gelap sedikit, seperti lampu sungguhan; bukan tempelan cat aditif.
+-- r: radius elmo; life: detik; kuat: pengali terang. Kedip di 0,08 detik pertama, lalu padam kuadratik.
+local cahayaL = {}
+local function cahaya(t, x, z, r, life, kuat)
+    add(cahayaL, 64, {born = t, life = life, x = x, z = z, r = r, kuat = kuat or 1})
+end
+
 local function fire(t, life, x, y, z, vx, vy, vz, s, kind, seed, drift, instant)
     add(fires, 256, {born=t, life=life, x=x, y=y, z=z, vx=vx, vy=vy, vz=vz,
         size=s, kind=kind, seed=seed, drift=drift, instant=instant})
@@ -200,47 +233,46 @@ local function muzzle(_, x, y, z, dx, dy, dz, k, id, frame, weapon, projectile)
 end
 
 -- V2 FxHancur layers. We sample the fireballs' path to leave drifting white smoke.
-local function death(_, x, y, z, k, id, frame)
+local function death(_, x, y, z, k, id, frame, bangunan)
     if not visible(x, y+4, z) then return end
     suara("sounds/unit-hancur-v2.ogg", 4, x, y, z) -- 4/8 = gain .5 seperti sebelumnya
     if not cloudShader then return end
     local r, t, s = rng(id * 7919 + frame), waktu(frame), k * elmo
     local cy = y + 1.1*s
-    fire(t, .42, x,cy,z, 0,0,0, 5*s, 0, r(0,50))
-    for i = 1, 9 do
-        local a = i / 9 * tau + r(-.25,.25)
-        local cx, cz = math.cos(a), math.sin(a)
-        local d = r(1.25,2.1)*s
-        fire(t+r(0,.035), 1.35 + (i % 3)*.09, x+cx*.25*s,cy,z+cz*.25*s,
-            cx*d, r(.6,1.5)*s, cz*d, r(2.5,3.55)*s, 1, r(0,50))
-    end
-    for i = 1, 22 do
-        local a = i / 22 * tau + r(-.2,.2)
-        local cx, cz = math.cos(a), math.sin(a)
-        local d, endD, h = r(.6,1.2)*s, r(3.1,5.2)*s, r(.8,3.8)*s
-        local delay, life, size = r(.13,.48), r(.9,1.55), r(.48,.95)*s
-        local vx, vz = cx*(endD-d), cz*(endD-d)
-        local px, pz = x+cx*d, z+cz*d
-        fire(t+delay, life, px,cy,pz, vx,h,vz, size, 2, r(0,50))
-        for age = .02, life, .08 do
-            local u = 1 - (1 - age/life)^1.6
-            cloud(t+delay+age, 3.7-age, px+vx*u, cy+h*u, pz+vz*u, 1.225*s,.315*s,.56*s,
-                .43*s, .40, 2, r(0,50), 2.5, false, true)
+    -- Lapisan gaya BAR: kilat tanah oranye + putih, cincin, percikan garis (demo Blender unit 1,4 / bangunan 3).
+    kilatTanah(t, 1.2, x, z, 4 * s, false)
+    kilatTanah(t, .7, x, z, 3 * s, true)
+    cahaya(t, x, z, (bangunan and 14 or 10) * s, bangunan and 1.1 or .75, bangunan and 1.6 or 1.2)
+    kilatTanah(t, bangunan and .5 or .35, x, z, (bangunan and 6 or 5) * s, false, true)
+    percikanGaris(t, x, cy, z, bangunan and 42 or 25, (bangunan and 16 or 14) * elmo, r)
+    if bangunan then
+        -- Bangunan: awan debu cokelat yang lama (ledakan susulan dihapus: harus satu bola besar).
+        for i = 1, 10 do
+            local a = i / 10 * tau + r(-.3, .3)
+            local cx, cz = math.cos(a), math.sin(a)
+            cloud(t + r(.2, .5), r(8, 11), x + cx * s, y, z + cz * s, cx * 3 * s, r(.6, 1.2) * s, cz * 3 * s,
+                r(2.2, 3.2) * s, .6, 1, r(0, 50), 1.8, true)
         end
     end
-    for i = 1, 18 do
-        local a = i / 18 * tau + r(-.3,.3)
-        local cx, cz = math.cos(a), math.sin(a)
-        local d = r(.15,1.6)*s
-        cloud(t+r(.02,.12), 3.9, x+cx*d,cy+r(0,.6)*s,z+cz*d, (cx*1.4+.5)*s, r(2.8,4.8)*s, cz*1.35*s,
-            r(1.6,2.35)*s, .76, -1, r(0,50), 1.6)
-        cloud(t+r(0,.06), 2.1, x+cx*.7*s,0,z+cz*.7*s, cx*4.6*s,0,cz*4.6*s,
-            r(1.3,1.85)*s, .42, 1, r(0,50), 1.3, true)
+    -- Bola api gaya demo BAR (✅ user 2026-11-29: "itu ledakannya masih style lama"): kilau putih kecil, lalu gumpalan
+    -- bola api putih panas yang menutup unit, menjadi salmon/oranye, lalu asap abu kebiruan yang naik. Ganti bola api
+    -- merah pekat + 22 lidah api + 104 percikan versi lama.
+    -- ✅ user 2026-11-29: "buat lebih besar sampai menutupi tanknya".
+    local besar = bangunan and 1.7 or 2.3
+    fire(t, .14, x, cy, z, 0, 0, 0, 1.4 * s, 3, r(0, 50), nil, true)
+    -- Satu bola api besar (✅ user 2026-11-29: "yang di blender 1 ledakan yang besar"); gumpalan di permukaannya
+    -- berasal dari noise shader, bukan dari banyak bola.
+    fire(t + .03, bangunan and 1.8 or 1.4, x, cy + .6 * s, z, 0, .6 * s, 0, 5.4 * s * besar, 3, r(0, 50))
+    -- Asap: satu gumpalan gelap di tempat bola api, muncul saat api mendingin lalu naik pelan.
+    for _ = 1, 5 do
+        cloud(t + r(.6, .8), r(3.2, 4.0), x + r(-.4, .4) * s, cy + r(.8, 1.6) * s * besar, z + r(-.4, .4) * s,
+            r(-.3, .3) * s, r(.9, 1.3) * s / besar, r(-.3, .3) * s, r(5, 5.8) * s * besar, .7, -.2, r(0, 50), .9)
     end
-    for i = 1, 104 do
-        local a, hot = r(0,tau), i <= 72
-        spark(t, hot and r(.5,.95) or r(1.1,1.5), x,cy,z, math.cos(a)*r(3,6)*s, r(4,8)*s,
-            math.sin(a)*r(3,6)*s, (hot and r(.035,.065) or r(.10,.22))*s, 9.81*s, hot)
+    -- Serpihan gelap dan sedikit bara (demo: titik hitam terlempar).
+    for i = 1, 40 do
+        local a, hot = r(0, tau), i <= 12
+        spark(t, hot and r(.5, .9) or r(1.1, 1.6), x, cy, z, math.cos(a) * r(3, 6) * s, r(4, 9) * s,
+            math.sin(a) * r(3, 6) * s, (hot and r(.035, .06) or r(.08, .18)) * s, 9.81 * s, hot)
     end
 end
 
@@ -248,7 +280,22 @@ local function impact(_, x, y, z, projectile, kecil, tanah, frame)
     if not cloudShader or not visible(x, y+4, z) then return end
     local r, t, s = rng(math.abs(projectile)*7919 + frame), waktu(frame), kecil and 2.7 or 6
     y = y + 1.2
-    fire(t,.16,x,y,z,0,s,0,2*s,0,r(0,50),true)
+    -- Bola api gaya demo BAR: kilau putih lalu gumpalan putih -> salmon -> asap.
+    fire(t, .1, x, y, z, 0, 0, 0, .9 * s, 3, r(0, 50), nil, true)
+    fire(t + .02, kecil and .35 or .5, x, y + .3 * s, z, 0, .6 * s, 0, (kecil and 1.8 or 2.4) * s, 3, r(0, 50))
+    if not kecil then
+        for _ = 1, 3 do
+            cloud(t + r(.3, .4), r(2, 2.6), x + r(-.2, .2) * s, y + r(.4, .8) * s, z + r(-.2, .2) * s,
+                r(-.2, .2) * s, r(.8, 1.2) * s, r(-.2, .2) * s, r(2.2, 2.6) * s, .65, -.2, r(0, 50), 1)
+        end
+    end
+    -- Lapisan gaya BAR: kilat tanah (hanya kena tanah), cincin untuk peluru besar, percikan garis.
+    if not kecil then cahaya(t, x, z, 5 * elmo, .35, .8) end
+    if tanah then
+        kilatTanah(t, kecil and .5 or .75, x, z, (kecil and 1.1 or 2.2) * elmo, false)
+        if not kecil then kilatTanah(t, .35, x, z, 3.5 * elmo, false, true) end
+    end
+    percikanGaris(t, x, y, z, kecil and 5 or 12, (kecil and 8 or 11) * elmo, r)
     for i = 1, kecil and 14 or 28 do
         local a, v = r(0,tau), r(3.5,9)*s
         spark(t,r(.15,.5),x,y,z,math.cos(a)*v,r(2.5,8.5)*s,math.sin(a)*v,r(.04,.09)*s,15*s,true)
@@ -554,6 +601,129 @@ local function drawClouds(list, right, up)
     end
 end
 
+local function gambarCahaya(now)
+    local n = 0
+    local CINCIN, SEG = 5, 20
+    for _, p in ipairs(cahayaL) do
+        local u = (now - p.born) / p.life
+        if u < 1 then
+            n = n + 1
+            cahayaL[n] = p
+            if u >= 0 and sp.IsSphereInView(p.x, sp.GetGroundHeight(p.x, p.z), p.z, p.r) then
+                local naik = math.min(1, (now - p.born) / .08)
+                local k = p.kuat * naik * (1 - u)^2
+                -- titik grid kutub mengikuti tanah; terang jatuh (1 - d^2)^2 dari pusat
+                local function titik(i, j)
+                    local d = i / CINCIN
+                    local a = j / SEG * tau
+                    local x, z = p.x + math.cos(a) * d * p.r, p.z + math.sin(a) * d * p.r
+                    local f = k * (1 - d * d)^2
+                    gl.Color(1.0 * f, .55 * f, .2 * f, 1)
+                    gl.Vertex(x, sp.GetGroundHeight(x, z) + 1, z)
+                end
+                for i = 0, CINCIN - 1 do
+                    for j = 0, SEG - 1 do
+                        if i == 0 then
+                            titik(0, 0); titik(1, j); titik(1, j + 1)
+                        else
+                            titik(i, j); titik(i + 1, j); titik(i + 1, j + 1)
+                            titik(i, j); titik(i + 1, j + 1); titik(i, j + 1)
+                        end
+                    end
+                end
+            end
+        end
+    end
+    for i = #cahayaL, n + 1, -1 do cahayaL[i] = nil end
+end
+
+local function gambarKilat(now)
+    local n = 0
+    for i, p in ipairs(kilat) do
+        local u = (now - p.born) / p.life
+        if u < 1 then
+            n = n + 1
+            kilat[n] = p
+            if u >= 0 and sp.IsSphereInView(p.x, p.y, p.z, p.r) then
+                local cr, cg, cb = 1, .45, .12
+                if p.putih then cr, cg, cb = 1, .95, .85 end
+                local segmen = 24
+                if p.cincin then
+                    -- Pita tipis: tepi luar dan dalam bening, tengah terang.
+                    local rad = p.r * (1 - (1 - u)^3) + 2
+                    local lebar = math.max(1.5, p.r * .04)
+                    local a0 = .6 * (1 - u)^2
+                    for k = 0, segmen - 1 do
+                        local s1, s2 = k / segmen * tau, (k + 1) / segmen * tau
+                        local c1, d1, c2, d2 = math.cos(s1), math.sin(s1), math.cos(s2), math.sin(s2)
+                        for _, sisi in ipairs({-1, 1}) do
+                            local ro = rad + sisi * lebar
+                            gl.Color(cr, cg, cb, a0)
+                            gl.Vertex(p.x + c1 * rad, p.y, p.z + d1 * rad)
+                            gl.Vertex(p.x + c2 * rad, p.y, p.z + d2 * rad)
+                            gl.Color(cr, cg, cb, 0)
+                            gl.Vertex(p.x + c2 * ro, p.y, p.z + d2 * ro)
+                            gl.Color(cr, cg, cb, a0)
+                            gl.Vertex(p.x + c1 * rad, p.y, p.z + d1 * rad)
+                            gl.Color(cr, cg, cb, 0)
+                            gl.Vertex(p.x + c2 * ro, p.y, p.z + d2 * ro)
+                            gl.Vertex(p.x + c1 * ro, p.y, p.z + d1 * ro)
+                        end
+                    end
+                else
+                    local rad = p.r * (1 - .35 * u)
+                    local a0 = (p.putih and .9 or .7) * (1 - u)^2.5
+                    for k = 0, segmen - 1 do
+                        local s1, s2 = k / segmen * tau, (k + 1) / segmen * tau
+                        gl.Color(cr, cg, cb, a0)
+                        gl.Vertex(p.x, p.y, p.z)
+                        gl.Color(cr, cg, cb, 0)
+                        gl.Vertex(p.x + math.cos(s1) * rad, p.y, p.z + math.sin(s1) * rad)
+                        gl.Vertex(p.x + math.cos(s2) * rad, p.y, p.z + math.sin(s2) * rad)
+                    end
+                end
+            end
+        end
+    end
+    for i = #kilat, n + 1, -1 do kilat[i] = nil end
+end
+
+local function gambarGaris(now, maju)
+    local n = 0
+    for _, p in ipairs(garis) do
+        local a = now - p.born
+        local u = a / p.life
+        local g = 9.8 * elmo
+        local x, y, z = p.x + p.vx * a, p.y + p.vy * a - .5 * g * a * a, p.z + p.vz * a
+        if u < 1 and y > sp.GetGroundHeight(x, z) - 2 then
+            n = n + 1
+            garis[n] = p
+            if a >= 0 then
+                local vx, vy, vz = p.vx, p.vy - g * a, p.vz
+                local ex, ey, ez = x - vx * .09, y - vy * .09, z - vz * .09 -- ekor (uji Recoil: .06 terlalu pendek)
+                -- lebar tegak lurus arah gerak dan arah pandang
+                local dx, dy, dz = x - ex, y - ey, z - ez
+                local px = dy * maju[3] - dz * maju[2]
+                local py = dz * maju[1] - dx * maju[3]
+                local pz = dx * maju[2] - dy * maju[1]
+                local pl = math.sqrt(px * px + py * py + pz * pz)
+                if pl > 1e-4 then
+                    local w = p.w * elmo * .5 / pl
+                    px, py, pz = px * w, py * w, pz * w
+                    local panas = 1 - u
+                    local cr, cg, cb = 1, .25 + .3 * panas, .02 + .1 * panas
+                    gl.Color(cr, cg, cb, panas)
+                    gl.Vertex(x + px, y + py, z + pz)
+                    gl.Vertex(x - px, y - py, z - pz)
+                    gl.Color(cr, cg * .6, cb, 0)
+                    gl.Vertex(ex, ey, ez)
+                end
+            end
+        end
+    end
+    for i = #garis, n + 1, -1 do garis[i] = nil end
+end
+
 local function drawSparks(list, hot)
     for _, p in ipairs(list) do
         if p.hot == hot then
@@ -577,6 +747,20 @@ function gadget:DrawWorld()
     gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
     gl.DepthMask(true)
     gl.Color(1, 1, 1, 1)
+    if #kilat > 0 or #garis > 0 or #cahayaL > 0 then
+        local nowL = waktu(sp.GetGameFrame() + sp.GetFrameTimeOffset())
+        gl.DepthMask(false)
+        if #cahayaL > 0 then
+            gl.Blending(GL.DST_COLOR, GL.ONE)
+            gl.BeginEnd(GL.TRIANGLES, gambarCahaya, nowL)
+        end
+        gl.Blending(GL.SRC_ALPHA, GL.ONE)
+        gl.BeginEnd(GL.TRIANGLES, gambarKilat, nowL)
+        gl.BeginEnd(GL.TRIANGLES, gambarGaris, nowL, sp.GetCameraVectors().forward)
+        gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+        gl.DepthMask(true)
+        gl.Color(1, 1, 1, 1)
+    end
     if not cloudShader or (#clouds == 0 and #fires == 0 and #sparks == 0) then return end
     local now = waktu(sp.GetGameFrame() + sp.GetFrameTimeOffset())
     local drawCloud, drawFire, drawBits = {}, {}, {}
@@ -599,7 +783,14 @@ function gadget:DrawWorld()
             local u = p.u
             local alpha = (p.instant and 1 or math.min(1, u*12+.05)) * (1-u)^.75
             local s = p.size * (p.instant and 1 or math.min(1,u*4+.13)) * (1-.72*u^2)
-            gl.Uniform(fireUniform, alpha, p.kind, p.seed)
+            local kind = p.kind
+            if kind == 3 then
+                -- Bola api BAR: mengembang cepat (ease-out) lalu terus membesar pelan, tidak menyusut.
+                alpha = math.min(1, u * 30 + .3)
+                s = p.size * ((1 - (1 - math.min(1, u * 3.5))^3) * .85 + .15 + .12 * u)
+                kind = 3 + math.min(u, .99)
+            end
+            gl.Uniform(fireUniform, alpha, kind, p.seed)
             gl.PushMatrix()
             gl.Translate(p.drawX,p.drawY,p.drawZ)
             gl.Scale(s,s*(p.kind==1 and 1.15 or .94),s)

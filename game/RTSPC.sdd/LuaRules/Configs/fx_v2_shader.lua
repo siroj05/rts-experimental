@@ -79,11 +79,24 @@ local fire = {
             vec3 q = p * 4.2 + vec3(seed, seed * 1.37, seed * .71) + vec3(0, (1.0 - alpha) * .35, 0);
             q += (vec3(noise3(q), noise3(q + 5.2), noise3(q + 9.7)) - .5) * .9;
             float shape = r + (grains(q + alpha * 1.6) - .5) * 1.55 + (1.0 - alpha) * .55;
-            float mask = 1.0 - smoothstep(kind < .5 ? .6 : .70, .99, shape);
+            float mask = 1.0 - smoothstep(kind > 2.5 ? .55 : (kind < .5 ? .6 : .70), .99, shape); // kind 3: tepi lembut
             float heat = clamp((1.0 - smoothstep(.05, 1.02, shape) + (grains(q * 3.0 + 7.7) - .5) * .7)
                 * (.25 + .75 * alpha) + (kind < .5 ? .30 : .14), 0.0, 1.0);
             float a = mask * smoothstep(0.0, .18, alpha);
             if (a < .01) discard;
+            if (kind > 2.5) {
+                // Bola api gaya demo BAR (2026-11-29): kind = 3 + umur. Putih panas -> salmon -> oranye-merah ->
+                // gelap berasap; noda gelap muncul di permukaan saat mendingin.
+                float age = kind - 3.0;
+                float patch = grains(q * 1.7 + 11.0);
+                float t = clamp(age * 1.25 + (patch - .5) * .5 * age + r * .25, 0.0, 1.0);
+                vec3 col = mix(vec3(1.0, .97, .90), vec3(1.0, .62, .46), smoothstep(.08, .38, t));
+                col = mix(col, vec3(.88, .33, .14), smoothstep(.38, .68, t));
+                col = mix(col, vec3(.30, .31, .34), smoothstep(.66, 1.0, t)); // abu kebiruan, bukan hitam
+                float terang = 1.0 + (1.0 - smoothstep(0.0, .35, t)) * .35 - r * .18;
+                gl_FragColor = vec4(col * terang, a * (1.0 - smoothstep(.85, 1.0, age)));
+                return;
+            }
             gl_FragColor = vec4(ramp(heat) * (.75 + pow(heat, 3.0) * .65), a);
         }
     ]],
