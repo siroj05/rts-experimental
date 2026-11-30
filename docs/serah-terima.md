@@ -64,6 +64,56 @@ Lihat `docs/tahapan.md`.
 **Sebelum berhenti (termasuk saat limit hampir habis):** tulis catatan di bagian 7 (paling atas): tanggal, agen, selesai, setengah jalan (file mana, langkah berikut persisnya), hasil uji, yang menunggu keputusan user. Commit hanya kalau user minta, dan hanya file milikmu.
 
 ## 7. Catatan sesi (terbaru di atas)
+### 2026-11-30, Codex — formasi otomatis pada klik kanan
+
+- Atas permintaan user, klik kanan ke tanah pada tampilan medan memberi slot terpisah bagi grup. Kisi diorientasikan menurut arah ke tujuan, dengan jarak berdasarkan tapak unit terbesar. Kisi mengisi area tersambung di sekitar klik dan memeriksa medan serta hambatan di bagian yang terlihat tim. Jika ruang yang dapat dipakai tidak cukup, sisa unit memakai tujuan klik asli dan QTPFS mencari jalurnya. Shift mengantrekan formasi. Klik satu unit, rally, Ctrl, Alt, serta drag tetap memakai alur masing-masing.
+- Uji mouse fisik pada salinan Central Hill. Kelima jenis unit menerima slot unik dengan jarak minimum 64 elmo (8 m) dan nol slot terhalang saat perintah dikirim. Semua unit melewati rintangan. Ketepatan target 90% dalam 3 m belum tercapai.
+
+| Rombongan | Rute | Lolos | Dalam 3 m dari slot sendiri | Dalam 6 m dari slot sendiri |
+|---:|---|---:|---:|---:|
+| 50 | Mengitari bukit | 50/50 | 36 | 45 |
+| 200 | Melalui satu celah 8 m | 200/200 | 148 | 164 |
+
+- Ulangi dengan `python tools/uji_formasi_bar.py --jumlah 50` dan `python tools/uji_formasi_bar.py --jumlah 200 --koridor`. Log dan tangkapan ada di `.cache/uji-visual/formasi-klik-50-20261130-115914/` dan `.cache/uji-visual/formasi-klik-200-koridor-20261130-115956/`.
+- Regresi `python tools/uji_formasi_bar.py` lulus 11 input fisik, termasuk antrean dan pemulihan batas kecepatan sesudah Ctrl. Bukti di `.cache/uji-visual/formasi-bar-20261130-120109/`.
+
+### 2026-11-30, Codex — benturan antarunit ala BAR
+
+- Atas arahan user, `gamedata/modrules.lua` memakai `allowUnitCollisionOverlap = false` dan `maxCollisionPushMultiplier = 1` mengikuti [setelan gerak BAR](https://github.com/beyond-all-reason/Beyond-All-Reason/blob/6302708f9f338e5b6fe463ed3109a54be4a01b00/gamedata/modrules.lua#L69-L83). QTPFS dan logika menghindar, waypoint, serta tiba milik Recoil tetap dipakai. Klik kanan biasa tetap mengirim satu tujuan.
+- `python tools/uji_pathfinding.py --koridor` membandingkan QTPFS dengan dua setelan benturan. Salinan Central Hill memiliki dinding gudang dan relay. Alat uji memeriksa jejak tabrakan dari ujung ke ujung dan menemukan tepat satu bukaan 64 elmo (8 m). Lima jenis unit mendapat satu Move grup, dari barat menuju titik di timur. Posisi akhir dibaca setelah 140 detik simulasi. Zona akhir radius 35 m dari titik Move.
+- Uji rally grafis lulus. Keenam unit produksi keluar dari Pabrik Robot dan Pabrik Kendaraan, lalu memenuhi toleransi rally. Log `.cache/uji-visual/rally-benturan-bar-20261130-113424/uji.log`.
+
+| Rombongan | Benturan | Lolos celah | Waktu 90% lolos | Di zona akhir | Diam sebelum celah di akhir |
+|---:|---|---:|---:|---:|---:|
+| 50 | Bawaan | 50 | 29,4 dtk | 50 | 0 |
+| 50 | Setelan BAR | 50 | 30,3 dtk | 50 | 0 |
+| 200 | Bawaan | 200 | 35,8 dtk | 181 | 0 |
+| 200 | Setelan BAR | 200 | 44,1 dtk | 173 | 0 |
+
+- Satu kali pengukuran per kombinasi. Setelan BAR tetap aktif sesuai permintaan user. Pada 200 unit, antrean melewati celah 8,3 detik lebih lambat untuk persentil ke-90 dan unit tetap bergerombol di sekitar satu titik tujuan. Log dan tangkapan ada di `.cache/uji-visual/pathfinding-20261130-113226-koridor-*/`.
+
+### 2026-11-30, Codex — QTPFS untuk gerak rombongan
+
+- Atas arahan user, `gamedata/modrules.lua` mengaktifkan QTPFS (`pathFinderSystem = 1`) seperti [pilihan pathfinder BAR](https://github.com/beyond-all-reason/Beyond-All-Reason/blob/master/gamedata/modrules.lua#L88-L101). Seluruh parameter Recoil lainnya tetap bawaan.
+- `python tools/uji_pathfinding.py` menjalankan Recoil grafis di salinan Central Hill. Satu Move ke (1552, 1024) untuk tiap grup, lima jenis unit, tanpa pertempuran. HAPFS diuji dengan melepaskan `modrules.lua` dari salinan uji. Log mesin mengonfirmasi backend tiap skenario.
+- Hasil setelah 100 detik simulasi. Menyeberang dihitung saat unit melewati X=1350 minimal sekali. Zona tujuan berarti posisi akhir dalam radius 280 elmo (35 m) dari titik Move dan di sisi timur. Unit diam tercatat bila berada di luar zona dan berpindah kurang dari 8 elmo selama sedikitnya lima detik.
+
+| Jumlah | Mesin | Menyeberang | Waktu 90% menyeberang | Di zona akhir | Diam di luar zona |
+|---:|---|---:|---:|---:|---:|
+| 50 | HAPFS | 50 | 39,0 dtk | 50 | 0 |
+| 50 | QTPFS | 50 | 36,2 dtk | 50 | 0 |
+| 200 | HAPFS | 200 | 44,0 dtk | 170 | 30 |
+| 200 | QTPFS | 200 | 39,1 dtk | 177 | 23 |
+
+- Satu kali pengukuran tiap kombinasi. Unit 200 berkumpul rapat di tujuan. Semua tetap hidup. Log dan dua tangkapan per skenario ada di `.cache/uji-visual/pathfinding-20261130-111605-*-50/` dan `.cache/uji-visual/pathfinding-20261130-111825-*-200/`.
+- Regresi `python tools/uji_formasi_bar.py` dengan QTPFS aktif lulus sembilan input fisik. Enam tank tiba dalam toleransi slot kurva setelah 2,87 detik. Bukti di `.cache/uji-visual/formasi-bar-20261130-111956/`.
+
+### 2026-11-30, Codex — perintah gerak mengikuti BAR
+
+- Atas arahan user, `LuaUI/formasi.lua` mengirim klik titik melalui perintah grup Recoil, termasuk Ctrl untuk susunan lama dan Alt untuk susunan baru. Drag Move, Attack Move dan Patrol membagi satu tujuan per unit sepanjang garis atau kurva yang digambar. Penanda slot tampil selama drag; Shift menambah antrean. Acuan perilaku [panduan BAR](https://www.beyondallreason.info/commands-20) dan [kode Recoil](https://github.com/beyond-all-reason/RecoilEngine/blob/master/rts/Game/SelectedUnitsAI.cpp).
+- `python tools/uji_formasi_bar.py` mengirim input Windows ke salinan Central Hill. Sembilan input lulus, dengan batas kecepatan 40 elmo/detik pada Ctrl dan 40–48 pada Alt. Keenam tank berada dalam 30 elmo dari slot kurva setelah 3,30 detik. Dua tangkapan Recoil dan log ada di `.cache/uji-visual/formasi-bar-20261130-110036/`.
+- Uji pabrik dan rally lulus di Recoil grafis. Uji koridor lama berhenti pada frame 474 karena fungsi pengukur jaraknya menerima nilai `nil`; kesalahan yang sama muncul pada frame yang sama saat modul formasi dimatikan. Log pembanding ada di `.cache/uji-visual/regresi-formasi-20261130-110447/`.
+
 ### 2026-11-25 (lanjutan), Claude: mode Deathmatch
 - Mode titik ditutup (keputusan user). Deathmatch: `gamedata/skenario.lua` (mode=hancur -> titik kosong, `titikAsli`), `perebutan_titik.lua` (GameRulesParam `mode_hancur`, `markas_hidup_<ally>`, `markas_awal_<ally>`), `LuaUI/hud.lua` (panel DEATHMATCH, hasil), `LuaUI/main.lua` (Play Again membawa mode), menu (tab mode, pratinjau tanpa titik).
 - AI: di Deathmatch semua tingkat memakai otak + `garis_depan.lua` (`sasaranBangunan`, `urusPerampok`). Bangunan bersenjata masuk peta panas. Regu dekat bangunan yang dikenal -> CMD.ATTACK; tujuan di depan bangunan; titik tunggu hanya di sel `lewat`.

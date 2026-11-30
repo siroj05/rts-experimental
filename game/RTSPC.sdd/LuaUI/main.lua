@@ -116,18 +116,31 @@ end
 
 function MousePress(x, y, button)
     if menuJeda and menuJeda.terbuka then return menuJeda.MousePress(x, y, button) end
-    return hud.MousePress(x, y, button)
+    if hud.MousePress(x, y, button) then return true end
+    return formasi.MousePress(x, y, button)
+end
+
+function MouseMove(x, y, _, _, button)
+    if not (menuJeda and menuJeda.terbuka) and not hud.IsAbove(x, y) and not Spring.IsAboveMiniMap(x, y) then
+        formasi.MouseMove(x, y, button)
+    end
 end
 
 function MouseRelease(x, y, button)
     if menuJeda and menuJeda.terbuka then return menuJeda.MouseRelease(x, y, button) end
+    formasi.MouseRelease(x, y, button, hud.IsAbove(x, y))
 end
 
 function MouseWheel()
     return menuJeda and menuJeda.terbuka or false
 end
 
+function KeyRelease()
+    formasi.KeyRelease()
+end
+
 function KeyPress(key, _, ulang)
+    if key == esc then formasi.Cancel() end
     -- R memutar bangunan 90 derajat saat sedang memasang (✅ user 2026-11-29: "tombol r untuk rotate bangunan").
     if key == tombolPutar and shown and not (menuJeda and menuJeda.terbuka) then
         local _, cmd = Spring.GetActiveCommand()
@@ -146,7 +159,6 @@ end
 function CommandNotify(cmd, params, options)
     if menuJeda and menuJeda.terbuka then return true end
     if cmd == CMD.ATTACK then hud.AttackFeedback(params, options) end
-    if formasi.CommandNotify(cmd, params, options) then return true end
     if not ekonomi or cmd ~= -ekstraktor or #params < 3 then return false end
     local x, z, hadap = params[1], params[3], params[4] or 0
     for _, t in ipairs(ladang) do
@@ -183,6 +195,7 @@ function DrawWorld()
     awanBayang.DrawWorld()
     gl.DepthTest(true)
     gl.LineWidth(2)
+    formasi.DrawWorld()
     for _, t in ipairs(aturan.titik) do
         local x, z = t.x, t.z
         local y = Spring.GetGroundHeight(x, z)

@@ -1,110 +1,326 @@
--- Formasi untuk perintah gerak grup (user 2026-11-27: "ketika bergerak bersama ke suatu titik tuh unit kaya
--- rebutan jalan"). Tanpa ini Recoil mengirim semua unit terpilih ke titik yang sama, sehingga unit saling dorong di
--- jalan dan berdesakan di tujuan.
---
--- 🟡 Cara kerja: klik Move / Fight / Patrol dengan dua unit atau lebih memberi tiap unit slot tujuan sendiri.
--- - Unit disusun dalam blok yang lebih lebar daripada dalamnya dan menghadap arah gerak, berjarak tapak terbesar
---   + ±35%. Unit paling depan mengisi baris depan, dan dalam satu baris diurut dari kiri ke kanan, jadi urutan
---   kiri-kanan dan depan-belakang grup tetap dan jalurnya tidak saling silang.
--- - Susunan asli grup sengaja tidak disalin: grup yang menumpuk (mis. di titik rally) akan tetap berdesakan.
--- - Slot yang tidak bisa dicapai (lereng, air, bangunan) digeser ke arah titik klik.
--- Drag kanan (formasi garis bawaan engine) tidak diubah.
+-- Klik kanan biasa dan drag membagi tujuan per unit. Ctrl dan Alt memakai perintah grup Recoil.
 local M = {}
-
-local CMD_GRUP = {[CMD.MOVE] = true, [CMD.FIGHT] = true, [CMD.PATROL] = true}
 local sp = Spring
+local moveCommands = {[CMD.MOVE] = true, [CMD.FIGHT] = true, [CMD.PATROL] = true}
+local stroke, queuedCommand
+local samplePixels = 5
 
-local function bisaGerak(def)
-    local ud = UnitDefs[def]
-    return ud and ud.canMove and not ud.isBuilding and not ud.isFactory and (ud.speed or 0) > 0
-end
-
-local function dalamPeta(x, z)
-    return math.max(16, math.min(Game.mapSizeX - 16, x)), math.max(16, math.min(Game.mapSizeZ - 16, z))
-end
-
--- Hitung slot tujuan untuk daftar unit. Hasil: {{unit, x, y, z}, ...}
-function M.Slot(units, tx, tz)
-    local daftar, cx, cz, jarak = {}, 0, 0, 0
-    for _, u in ipairs(units) do
-        local def = sp.GetUnitDefID(u)
-        local x, _, z = sp.GetUnitPosition(u)
-        if def and x and bisaGerak(def) then
-            local ud = UnitDefs[def]
-            daftar[#daftar + 1] = {u = u, def = def, x = x, z = z}
-            cx, cz = cx + x, cz + z
-            -- xsize/zsize dalam petak 8 elmo. Jarak slot = tapak terbesar + ±35% ruang.
-            jarak = math.max(jarak, math.max(ud.xsize, ud.zsize) * 8 * 1.35 + 6)
+local function mobileUnits()
+    local units = {}
+    for _, id in ipairs(sp.GetSelectedUnits()) do
+        local ud = UnitDefs[sp.GetUnitDefID(id)]
+        if ud and ud.canMove and not ud.isFactory and not ud.isBuilding and ud.speed > 0 then
+            units[#units + 1] = id
         end
     end
-    local n = #daftar
-    if n < 2 then return nil end
-    cx, cz = cx / n, cz / n
+    return units
+end
 
-    local dx, dz = tx - cx, tz - cz
-    local panjang = math.sqrt(dx * dx + dz * dz)
-    if panjang < 1 then dx, dz, panjang = 0, 1, 1 end
-    dx, dz = dx / panjang, dz / panjang -- arah depan
-    local lx, lz = dz, -dx              -- arah samping
-
-    local kolom = math.ceil(math.sqrt(n * 2))
-    local baris = math.ceil(n / kolom)
-    local hasil = {}
-    for _, d in ipairs(daftar) do
-        d.maju = (d.x - cx) * dx + (d.z - cz) * dz
-        d.samping = (d.x - cx) * lx + (d.z - cz) * lz
+local function ground(x, y)
+    local kind, p = sp.TraceScreenRay(x, y, true)
+    if kind == "ground" and p then
+        return {p[1], math.max(0, sp.GetGroundHeight(p[1], p[3])), p[3]}
     end
-    table.sort(daftar, function(a, b) return a.maju > b.maju end)
-    local i = 1
-    for r = 0, baris - 1 do
-        local isi = math.min(kolom, n - i + 1)
-        local row = {}
-        for k = i, i + isi - 1 do row[#row + 1] = daftar[k] end
-        table.sort(row, function(a, b) return a.samping < b.samping end)
-        local maju = ((baris - 1) / 2 - r) * jarak
-        for c, d in ipairs(row) do
-            local samping = (c - 1 - (isi - 1) / 2) * jarak
-            hasil[#hasil + 1] = {d, tx + dx * maju + lx * samping, tz + dz * maju + lz * samping}
+end
+
+function M.MousePress(x, y, button)
+    if stroke or sp.GetSpectatingState() or sp.IsAboveMiniMap(x, y) then return false end
+    local _, explicit = sp.GetActiveCommand()
+    local cmd = explicit
+    if button == 3 and not cmd then
+        local _, default = sp.GetDefaultCommand()
+        if default ~= CMD.MOVE then return false end
+        cmd = default
+        local kind = sp.TraceScreenRay(x, y, false)
+        if kind ~= "ground" then return false end
+    elseif (button ~= 1 and button ~= 3) or not moveCommands[cmd] then
+        return false
+    end
+    if #mobileUnits() < 2 then return false end
+    local pos = ground(x, y)
+    if not pos then return false end
+    stroke = {button = button, cmd = cmd, explicit = explicit, x = x, y = y,
+        pixels = 0, points = {pos}, lengths = {0}}
+    return true
+end
+
+local function sample(x, y, force)
+    local dx, dy = x - stroke.x, y - stroke.y
+    local pixels = math.sqrt(dx * dx + dy * dy)
+    if not force and pixels < samplePixels then return end
+    local pos = ground(x, y)
+    if not pos then return end
+    local i = #stroke.points
+    local last = stroke.points[i]
+    dx, dy = pos[1] - last[1], pos[3] - last[3]
+    local distance = math.sqrt(dx * dx + dy * dy)
+    if distance < .05 then return end
+    stroke.points[i + 1] = pos
+    stroke.lengths[i + 1] = stroke.lengths[i] + distance
+    stroke.pixels, stroke.x, stroke.y = stroke.pixels + pixels, x, y
+end
+
+function M.MouseMove(x, y, button)
+    if stroke and button == stroke.button then sample(x, y, false) end
+end
+
+local function isDrag(s)
+    local threshold = sp.GetConfigInt("MouseDragFrontCommandThreshold", 10)
+    return s.pixels >= math.max(6, threshold) and #s.points > 1
+end
+
+local function slots(s, count)
+    local points, lengths = s.points, s.lengths
+    local result, segment = {}, 1
+    local length = lengths[#lengths]
+    for i = 1, count do
+        local target = length * (i - 1) / (count - 1)
+        while segment < #points - 1 and lengths[segment + 1] < target do segment = segment + 1 end
+        local a, b = points[segment], points[segment + 1]
+        local t = (target - lengths[segment]) / (lengths[segment + 1] - lengths[segment])
+        local x, z = a[1] + (b[1] - a[1]) * t, a[3] + (b[3] - a[3]) * t
+        result[i] = {x, math.max(0, sp.GetGroundHeight(x, z)), z}
+    end
+    return result
+end
+
+local function commandStart(unit, queued)
+    if queued then
+        local queue = sp.GetUnitCommands(unit, -1) or {}
+        for i = #queue, 1, -1 do
+            local cmd = queue[i]
+            if moveCommands[cmd.id] and #cmd.params >= 3 then return cmd.params[1], cmd.params[3] end
         end
-        i = i + isi
     end
+    local x, _, z = sp.GetUnitPosition(unit)
+    return x, z
+end
 
-    -- TestMoveOrder di LuaUI bisa menolak titik yang sebenarnya bisa dicapai (diukur: tujuan datar di luar LOS
-    -- ditolak). Jadi slot hanya diperiksa kalau titik kliknya sendiri lolos.
-    local uji = sp.TestMoveOrder(daftar[1].def, tx, sp.GetGroundHeight(tx, tz), tz)
-    local slot = {}
-    for _, h in ipairs(hasil) do
-        local d, x, z = h[1], h[2], h[3]
-        -- Slot tak terjangkau: geser bertahap ke titik klik.
-        for _, t in ipairs({1, .6, .3, 0}) do
-            local sx, sz = dalamPeta(tx + (x - tx) * t, tz + (z - tz) * t)
-            local sy = sp.GetGroundHeight(sx, sz)
-            if t == 0 or not uji or sp.TestMoveOrder(d.def, sx, sy, sz) then
-                slot[#slot + 1] = {d.u, sx, sy, sz}
-                break
+-- Proyeksikan posisi awal tiap unit ke garis. Urutannya menentukan slot di kurva.
+local function orderUnits(s, units, queued)
+    local ordered, points, lengths = {}, s.points, s.lengths
+    local first, last = points[1], points[#points]
+    local axisX, axisZ = last[1] - first[1], last[3] - first[3]
+    for _, id in ipairs(units) do
+        local x, z = commandStart(id, queued)
+        if x then
+            local nearest, along = math.huge, 0
+            for i = 1, #points - 1 do
+                local a, b = points[i], points[i + 1]
+                local dx, dz = b[1] - a[1], b[3] - a[3]
+                local t = math.max(0, math.min(1, ((x - a[1]) * dx + (z - a[3]) * dz) / (dx * dx + dz * dz)))
+                local delta = (x - a[1] - t * dx)^2 + (z - a[3] - t * dz)^2
+                if delta < nearest then
+                    nearest = delta
+                    along = lengths[i] + t * (lengths[i + 1] - lengths[i])
+                end
+            end
+            ordered[#ordered + 1] = {id = id, along = along, tie = x * axisX + z * axisZ}
+        end
+    end
+    table.sort(ordered, function(a, b)
+        if a.along ~= b.along then return a.along < b.along end
+        if a.tie ~= b.tie then return a.tie < b.tie end
+        return a.id < b.id
+    end)
+    return ordered
+end
+
+local function orderSlots(command, ordered, destinations, flags, restoreSpeed)
+    local units, orders, selection = {}, {}, nil
+    for i, item in ipairs(ordered) do
+        local move = restoreSpeed and sp.GetUnitMoveTypeData(item.id)
+        if move and move.maxWantedSpeed < move.maxSpeed - .01 then
+            -- Perintah berpasangan tidak memulihkan batas laju dari Ctrl + Move.
+            selection = selection or sp.GetSelectedUnits()
+            sp.SelectUnitArray({item.id})
+            sp.GiveOrder(command, destinations[i], flags)
+        else
+            units[#units + 1] = item.id
+            orders[#orders + 1] = {command, destinations[i], flags}
+        end
+        if #units == 100 or (i == #ordered and #units > 0) then
+            sp.GiveOrderArrayToUnitArray(units, orders, true)
+            units, orders = {}, {}
+        end
+    end
+    if selection then sp.SelectUnitArray(selection) end
+end
+
+local function clickFormation(units, target, queued)
+    local ordered, defs, sumX, sumZ, footprint = {}, {}, 0, 0, 0
+    for _, id in ipairs(units) do
+        local x, z = commandStart(id, queued)
+        local defID = sp.GetUnitDefID(id)
+        local def = UnitDefs[defID]
+        if x and def then
+            ordered[#ordered + 1] = {id = id, x = x, z = z}
+            defs[defID] = true
+            sumX, sumZ = sumX + x, sumZ + z
+            footprint = math.max(footprint, def.xsize, def.zsize)
+        end
+    end
+    local count = #ordered
+    if count < 2 then return end
+
+    local tx, _, tz = unpack(target)
+    local fx, fz = tx - sumX / count, tz - sumZ / count
+    local length = math.sqrt(fx * fx + fz * fz)
+    if length < Game.squareSize then fx, fz = 0, 1 else fx, fz = fx / length, fz / length end
+    for _, item in ipairs(ordered) do
+        item.depth, item.side = item.x * fx + item.z * fz, item.x * fz - item.z * fx
+    end
+    table.sort(ordered, function(a, b)
+        if a.depth ~= b.depth then return a.depth > b.depth end
+        return a.id < b.id
+    end)
+
+    local spacing = (footprint + 2) * Game.squareSize
+    local margin = footprint * Game.squareSize / 2
+    local function walkable(x, z)
+        if x < margin or z < margin or x > Game.mapSizeX - margin or z > Game.mapSizeZ - margin then return end
+        local y = sp.GetGroundHeight(x, z)
+        -- TestMoveOrder hanya bisa memvalidasi posisi yang terlihat oleh tim.
+        if sp.IsPosInLos(x, y, z) then
+            for defID in pairs(defs) do
+                if not sp.TestMoveOrder(defID, x, y, z) then return end
             end
         end
+        return {x, math.max(0, y), z}
     end
-    return slot
+
+    -- Isi kisi dari titik klik. Uji lintasan di antara sel agar slot tidak melompati dinding atau lereng.
+    local cells, seen = {}, {}
+    local function add(col, row, previous)
+        local key = col .. ":" .. row
+        if seen[key] then return end
+        local side, depth = col * spacing, row * spacing
+        local x, z = tx + side * fz + depth * fx, tz - side * fx + depth * fz
+        local pos = walkable(x, z)
+        if not pos then seen[key] = true; return end
+        if previous then
+            for step = 1, 3 do
+                local t = step / 4
+                if not walkable(previous[1] + (x - previous[1]) * t, previous[3] + (z - previous[3]) * t) then return end
+            end
+        end
+        seen[key] = true
+        cells[#cells + 1] = {col = col, row = row, pos = pos}
+    end
+    for radius = 0, 3 do
+        for offset = -radius, radius do
+            add(offset, -radius)
+            if #cells == 0 then add(offset, radius) end
+            if #cells == 0 then add(-radius, offset) end
+            if #cells == 0 then add(radius, offset) end
+            if #cells > 0 then break end
+        end
+        if #cells > 0 then break end
+    end
+    if #cells == 0 then return end
+    local head = 1
+    while head <= #cells and #cells < count do
+        local cell = cells[head]
+        add(cell.col - 1, cell.row, cell.pos)
+        add(cell.col + 1, cell.row, cell.pos)
+        add(cell.col, cell.row + 1, cell.pos)
+        add(cell.col, cell.row - 1, cell.pos)
+        head = head + 1
+    end
+    for i = #cells, count + 1, -1 do cells[i] = nil end
+    table.sort(cells, function(a, b)
+        if a.row ~= b.row then return a.row > b.row end
+        return a.col < b.col
+    end)
+
+    local destinations = {}
+    local i = 1
+    while i <= #cells do
+        local row, first = cells[i].row, i
+        local line = {}
+        while i <= #cells and cells[i].row == row do
+            line[#line + 1] = ordered[i]
+            destinations[i] = cells[i].pos
+            i = i + 1
+        end
+        table.sort(line, function(a, b)
+            if a.side ~= b.side then return a.side < b.side end
+            return a.id < b.id
+        end)
+        for index, item in ipairs(line) do ordered[first + index - 1] = item end
+    end
+    for index = #cells + 1, count do destinations[index] = target end
+    return ordered, destinations
 end
 
--- Dipanggil dari CommandNotify. true = perintah sudah dikirim per unit.
-function M.CommandNotify(cmd, params, options)
-    if not CMD_GRUP[cmd] or #params ~= 3 then return false end
-    local terpilih = sp.GetSelectedUnits()
-    local slot = M.Slot(terpilih, params[1], params[3])
-    if not slot then return false end
-    local opsi = options and options.coded or 0
-    local dapat = {}
-    for _, s in ipairs(slot) do
-        dapat[s[1]] = true
-        sp.GiveOrderToUnit(s[1], cmd, {s[2], s[3], s[4]}, opsi)
+function M.Cancel()
+    stroke = nil
+end
+
+function M.KeyRelease()
+    if not queuedCommand then return end
+    local _, _, _, shift = sp.GetModKeyState()
+    if shift then return end
+    local _, active = sp.GetActiveCommand()
+    if active == queuedCommand then sp.SetActiveCommand(0) end
+    queuedCommand = nil
+end
+
+function M.MouseRelease(x, y, button, blocked)
+    if not stroke or button ~= stroke.button then return end
+    if blocked or sp.IsAboveMiniMap(x, y) then return M.Cancel() end
+    sample(x, y, true)
+    local s = stroke
+    stroke = nil
+    local alt, ctrl, meta, rawShift = sp.GetModKeyState()
+    local shift = rawShift ~= (sp.GetInvertQueueKey and sp.GetInvertQueueKey() or false)
+    local flags = (shift and CMD.OPT_SHIFT or 0) + (meta and CMD.OPT_META or 0) + (button == 3 and CMD.OPT_RIGHT or 0)
+    local target = s.points[#s.points]
+    local units = mobileUnits()
+    local ordered, destinations, restoreSpeed
+    if isDrag(s) then
+        ordered = orderUnits(s, units, shift)
+        if #ordered >= 2 then destinations = slots(s, #ordered) end
+    elseif button == 3 and not s.explicit and not (alt or ctrl or meta) then
+        ordered, destinations = clickFormation(units, target, shift)
+        if destinations then
+            restoreSpeed = true
+            local factories = {}
+            for _, id in ipairs(sp.GetSelectedUnits()) do
+                local def = UnitDefs[sp.GetUnitDefID(id)]
+                if def and def.isFactory then factories[#factories + 1] = id end
+            end
+            if #factories > 0 then sp.GiveOrderToUnitArray(factories, s.cmd, target, flags) end
+        end
     end
-    -- Unit lain yang ikut terpilih (mis. pabrik untuk titik rally) tetap memakai titik klik.
-    for _, u in ipairs(terpilih) do
-        if not dapat[u] then sp.GiveOrderToUnit(u, cmd, params, opsi) end
+    if destinations then
+        orderSlots(s.cmd, ordered, destinations, flags, restoreSpeed)
+    elseif button == 1 or not s.explicit then
+        if alt then flags = flags + CMD.OPT_ALT end
+        if ctrl then flags = flags + CMD.OPT_CTRL end
+        sp.GiveOrder(s.cmd, target, flags)
     end
-    return true
+    if s.explicit then
+        if not shift or button == 3 then
+            sp.SetActiveCommand(0)
+        elseif rawShift then
+            queuedCommand = s.explicit
+        end
+    end
+end
+
+function M.DrawWorld()
+    if not stroke or not isDrag(stroke) then return end
+    local points = stroke.points
+    gl.Color(.37, .90, .76, .88)
+    gl.BeginEnd(GL.LINE_STRIP, function()
+        for _, p in ipairs(points) do gl.Vertex(p[1], p[2] + 3, p[3]) end
+    end)
+    local count = #mobileUnits()
+    if count < 2 then return end
+    for _, p in ipairs(slots(stroke, count)) do
+        gl.DrawGroundCircle(p[1], p[2] + 3, p[3], 6, 12)
+    end
 end
 
 return M

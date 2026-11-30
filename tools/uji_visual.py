@@ -37,6 +37,7 @@ def main():
     ap.add_argument("--tinggi", type=int, default=900)
     ap.add_argument("--cfg", nargs="*", default=[], help="baris springsettings tambahan, mis. Shadows=0")
     ap.add_argument("--tanpa", nargs="*", default=[], help="file di game/RTSPC.sdd yang dihapus dari salinan uji (A/B)")
+    ap.add_argument("--modrules", type=Path, help="ganti gamedata/modrules.lua di salinan uji (A/B)")
     a = ap.parse_args()
 
     scratch = ROOT / ".cache/uji-visual" / a.nama
@@ -50,7 +51,9 @@ def main():
     game = scratch / "games/RTSPC.sdd"
     shutil.copytree(GAME, game, dirs_exist_ok=True)
     for f in a.tanpa:
-        (game / f).unlink()
+        (game / f).unlink(missing_ok=True)
+    if a.modrules:
+        shutil.copy2(a.modrules, game / "gamedata/modrules.lua")
     (scratch / "springsettings.cfg").write_text(
         f"Fullscreen=0\nXResolutionWindowed={a.lebar}\nYResolutionWindowed={a.tinggi}\n"
         "WindowPosX=40\nWindowPosY=40\nVSync=0\nWindowBorderless=0\n"
