@@ -69,7 +69,7 @@ def scenario(layout):
     (ROOT/f"maps/mapinfo-{STEM}.lua").write_text(info,encoding="utf-8")
 
     lines=['return {', '    startScript = "gamedata/skenario/pinus-start.txt",',
-           '    radius = 88, detikRebut = 4, poinPerDetik = 1, targetSkor = 2400,', '    titik = {']
+           '    radius = 88,', '    titik = {']
     lines += [f'        {{nama = "{label}", x = {x}, z = {z}}},' for label,(x,z) in zip("ABCD",points)]
     lines += ['    },', '    ladang = {']
     lines += ['        '+', '.join(f'{{{x}, {z}}}' for x,z in iron[i:i+3])+',' for i in range(0,len(iron),3)]

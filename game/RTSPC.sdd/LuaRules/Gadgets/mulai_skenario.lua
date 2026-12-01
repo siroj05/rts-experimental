@@ -18,7 +18,7 @@ local function buat(nama, x, z, hadap, tim)
 end
 
 -- Menara pertahanan awal (✅ user 2026-11-29: "setiap tim dapet menara pertahanan 1 di base nya masing masing").
--- Dipasang di dalam zona daya markas (radius 368), menghadap ke tengah peta, menjauhi insinyur dan tank awal. Kalau
+-- Dipasang di dalam zona perawatan markas (radius 368), menghadap ke tengah peta, menjauhi insinyur dan tank awal. Kalau
 -- titik pertama terhalang, sudut digeser bergantian kiri/kanan sampai ketemu lahan yang sah.
 local function menaraAwal(nama, x, z, team, awal)
     local def = UnitDefNames[nama]
@@ -53,6 +53,15 @@ local function menaraAwal(nama, x, z, team, awal)
 end
 
 function gadget:GameStart()
+    -- Recoil memerlukan kapasitas numerik. Tim menyimpan hasil produksi sepanjang ronde.
+    local kapasitasTeknis = 1e9
+    local gaia = Spring.GetGaiaTeamID()
+    for _, tim in ipairs(Spring.GetTeamList()) do
+        if tim ~= gaia then
+            Spring.SetTeamResource(tim, "ms", kapasitasTeknis)
+            Spring.SetTeamResource(tim, "es", kapasitasTeknis)
+        end
+    end
     for i, awal in ipairs(skenario.awal) do
         local team = i - 1
         local x, _, z = Spring.GetTeamStartPosition(team)
@@ -69,9 +78,6 @@ function gadget:GameStart()
                 buat(k("medium_tank"), x + tanda * skenario.tankAwal[1], z + tanda * skenario.tankAwal[2], facing, team)
             end
             menaraAwal(k("menara_pertahanan"), x, z, team, awal)
-            local hq = UnitDefNames.inti_komando
-            Spring.SetTeamResource(team, "ms", hq.metalStorage)
-            Spring.SetTeamResource(team, "es", hq.energyStorage)
             Spring.SetTeamResource(team, "metal", 800)
             Spring.SetTeamResource(team, "energy", 2600)
         else

@@ -27,13 +27,13 @@ local records = {
         senjata = {nama = "Artillery Cannon", damage = 70, jeda = 4, jarak = 120, laju = 35, area = 6, artileri = true},
     },
     robot_infanteri = {
-        nama = "Infantry Robot", peran = "Burst-fire infantry. Captures control points",
+        nama = "Infantry Robot", peran = "Burst-fire infantry",
         hp = 120, besi = 40, energi = 112, detik = 5, laju = 4, aksel = 10, putar = 400, los = 35,
         tapak = {1, 1}, collider = {10, 14, 10}, robot = true,
         senjata = {nama = "Burst Carbine", damage = 8, jeda = 2, laras = 4, jarak = 38, laju = 120, bidik = .8, kecil = true},
     },
     robot_roket = {
-        nama = "Rocket Robot", peran = "Anti-armor infantry. Captures control points",
+        nama = "Rocket Robot", peran = "Anti-armor infantry",
         hp = 110, besi = 70, energi = 225, detik = 7, laju = 3.6, aksel = 8, putar = 360, los = 35,
         tapak = {1, 1}, collider = {12, 16, 12}, robot = true,
         senjata = {nama = "Rocket Launcher", damage = 45, jeda = 2.5, jarak = 38, laju = 45,
@@ -47,7 +47,7 @@ local armor = {
     ringan = {"robot_insinyur"},
     berat = {"medium_tank"},
     bangunan = {"inti_komando", "pabrik_kendaraan", "pabrik_robot", "ekstraktor_besi", "pompa_minyak",
-        "gardu", "gudang", "tiang_relay", "radar", "menara_pertahanan"},
+        "radar", "menara_pertahanan"},
 }
 
 for key, r in pairs(records) do

@@ -1,13 +1,12 @@
 function gadget:GetInfo()
-    return {name = "Scenario Opponent", desc = "Builds and contests control points", layer = 3, enabled = true}
+    return {name = "Scenario Opponent", desc = "Builds and attacks in Deathmatch", layer = 3, enabled = true}
 end
 
 if not gadgetHandler:IsSyncedCode() then return end
 
 -- AI skenario. Tiap tim yang dikendalikan AI (TeamInfo isAI) mendapat satu pengendali:
--- - ekonomi: rencana bangun skenario (`aturan.lawan[].bangunan`, tapak tulisan tangan dicoba dulu) lalu rencana
---   bawaan; tapak dicari otomatis di sekitar markas bila tapak skenario terhalang, ekstraktor ke ladang kosong
---   terdekat di separuh peta sendiri. Beberapa Engineer Bot (profil `insinyur`) membagi tugas.
+-- - ekonomi: rencana_bangun memilih tugas berdasarkan keadaan ekonomi dan pembukaan skenario.
+--   tapak_bangun menguji lokasi, akses insinyur, pesanan sekutu, dan ruang keluar pabrik.
 -- - produksi: campuran berbobot yang condong ke counter dari komposisi musuh yang terlihat.
 -- - pasukan: dikumpulkan di titik kumpul dan dilepas bergelombang ke titik perebutan (logika bobot titik lama),
 --   dan membela bangunan sendiri yang diserang.
@@ -26,8 +25,6 @@ local pompa = UnitDefNames.pompa_minyak.id
 local artileri = UnitDefNames.artileri_ringan.id
 local pengintai = UnitDefNames.pengintai.id
 local menara = UnitDefNames.menara_pertahanan.id
-local gardu = UnitDefNames.gardu.id
-local relay = UnitDefNames.tiang_relay.id
 local radar = UnitDefNames.radar.id
 local lontar = VFS.Include("gamedata/lontar.lua")
 local fraksi = VFS.Include("gamedata/fraksi.lua")
@@ -41,6 +38,24 @@ for id, def in pairs(UnitDefs) do
 end
 local tempurSet = {}
 for _, id in ipairs(tempur) do tempurSet[id] = true end
+local RencanaBangun = VFS.Include("LuaRules/ai/rencana_bangun.lua")
+local EkonomiKonverter = VFS.Include("LuaRules/ai/ekonomi_konverter.lua")
+local TapakBangun = VFS.Include("LuaRules/ai/tapak_bangun.lua")
+local pabrikProduk = {}
+for _, jenis in ipairs({"inti_komando", "pabrik_kendaraan", "pabrik_robot"}) do
+    for _, def in ipairs(fraksi.semua(jenis)) do
+        local ukuran = 0
+        for _, produk in ipairs(UnitDefs[def].buildOptions) do
+            local data = UnitDefs[produk]
+            local sisi = math.max(data.xsize, data.zsize)
+            if data.moveDef and sisi > ukuran then pabrikProduk[def], ukuran = produk, sisi end
+        end
+    end
+end
+local tapakBangun = TapakBangun.baru(pabrikProduk, aturan.ladang or {})
+local Ekspansi = VFS.Include("LuaRules/ai/ekspansi_besi.lua")
+local ekspansi = Ekspansi.baru(aturan.ladang or {}, fraksi.semua("ekstraktor_besi"), tempurSet)
+local menaraSemua = fraksi.semua("menara_pertahanan")
 local berat = {}
 for _, n in ipairs({"medium_tank", "tank_ringan", "medium_tank_destroyer", "heavy_tank"}) do
     for _, id in ipairs(fraksi.semua(n)) do berat[id] = true end
@@ -74,20 +89,14 @@ local rencanaBawaan = {
     {unit = "ekstraktor_besi", jumlah = 3},
     {unit = "pabrik_robot", jumlah = 1},
     {unit = "menara_pertahanan", jumlah = 1}, -- jumlah menara dibatasi tingkat.menara
-    {unit = "gudang", jumlah = 1},
-    {unit = "pompa_minyak", jumlah = 2},
     {unit = "ekstraktor_besi", jumlah = 5},
-    {unit = "pompa_minyak", jumlah = 3},
     {unit = "pabrik_kendaraan", jumlah = 2},
     {unit = "menara_pertahanan", jumlah = 2},
     {unit = "ekstraktor_besi", jumlah = 8},
-    {unit = "pompa_minyak", jumlah = 4},
     {unit = "menara_pertahanan", jumlah = 3},
     -- Pendukung dan pertahanan tambahan (bug user 2026-11-28: "tidak membuat pertahanan dan support"). Jumlah menara
     -- tetap dibatasi tingkat.menara.
-    {unit = "gudang", jumlah = 1},
     {unit = "menara_pertahanan", jumlah = 4},
-    {unit = "gudang", jumlah = 2},
 }
 
 local function jarak2(ax, az, bx, bz) return (ax - bx)^2 + (az - bz)^2 end
@@ -116,11 +125,14 @@ local function buatPengendali(tim, rencana)
     local pabrikRobot = fraksi.versi(tim, "pabrik_robot")
     local ekstraktor = fraksi.versi(tim, "ekstraktor_besi")
     local pompa = fraksi.versi(tim, "pompa_minyak")
+    local konverter = fraksi.versi(tim, "konverter_besi")
+    local bisaMembangunKonverter = false
+    for _, def in ipairs(UnitDefs[insinyur].buildOptions) do
+        if def == konverter then bisaMembangunKonverter = true break end
+    end
     local artileri = fraksi.versi(tim, "artileri_ringan")
     local pengintai = fraksi.versi(tim, "pengintai")
     local menara = fraksi.versi(tim, "menara_pertahanan")
-    local gardu = fraksi.versi(tim, "gardu")
-    local relay = fraksi.versi(tim, "tiang_relay")
     local radar = fraksi.versi(tim, "radar")
     local bobotKendaraan = versiBobot(tim, bobotKendaraan)
     local bobotRobot = versiBobot(tim, bobotRobot)
@@ -155,14 +167,14 @@ local function buatPengendali(tim, rencana)
     local posisi = {{0, 0}, {0, 48}, {0, -48}, {48, 0}, {-48, 0}}
     local rencanaBangun = {}
     for _, b in ipairs(rencana and rencana.bangunan or {}) do
-        rencanaBangun[#rencanaBangun + 1] = {def = fraksi.versi(tim, b.unit), jumlah = b.jumlah, tapak = b.tapak}
+        local def = fraksi.versi(tim, b.unit)
+        if def then rencanaBangun[#rencanaBangun + 1] = {def = def, jumlah = b.jumlah, tapak = b.tapak} end
     end
     for _, b in ipairs(rencanaBawaan) do
         local def = fraksi.versi(tim, b.unit)
         local jumlah = b.jumlah
         if def == pabrik then jumlah = math.min(jumlah, tingkat.pabrik) end
-        -- Ekstraktor tanpa kuota (✅ user 2026-11-28: "ai tetap rakus ekpansi tanpa kuota tanpa ngurangi apapun,
-        -- tujuannya ai ingin lebih kaya untuk bisa membeli alat tempur yang lebih kuat"); ekspansi lanjut di bawah.
+        -- Sasaran ekstraktor dari rencana tetap bersifat kumulatif. Batas Easy/Normal dicek saat memilih spot.
         if def == menara and tingkat.menara ~= false then jumlah = math.min(jumlah, tingkat.menara or 0) end
         rencanaBangun[#rencanaBangun + 1] = {def = def, jumlah = jumlah}
     end
@@ -185,7 +197,6 @@ local function buatPengendali(tim, rencana)
     local pernahPunyaPabrik = {}
     local serangan -- {x, z, frame} bangunan sendiri terakhir diserang
     local ladangDiserang = {} -- ekstraktor sendiri yang pernah diserang/dihancurkan: {x, z, frame}
-    local dayaTerakhir = -99999 -- frame perintah perbaikan daya terakhir
     local posTerakhir = -99999 -- frame perintah pos jaga terakhir (jeda 40 detik supaya insinyur lain tidak dobel)
     local radarTerakhir = -99999
     local kabur = {} -- insinyur -> frame perintah kabur terakhir
@@ -266,82 +277,30 @@ local function buatPengendali(tim, rencana)
         return true
     end
 
-    local function lahanBebas(def, x, z, jarakTepi)
-        local data = UnitDefs[def]
-        local tx, tz = data.xsize * 4, data.zsize * 4
-        local hx, hz = tx + jarakTepi, tz + jarakTepi
-        -- Pohon di tapak harus di-reclaim dulu oleh insinyur dan bisa menahannya lama; pilih lahan tanpa fitur.
-        if #sp.GetFeaturesInRectangle(x - hx, z - hz, x + hx, z + hz) > 0 then return false end
-        -- Celah ke bangunan lain diukur dari tapak masing-masing, bukan titik tengahnya (bug user 2026-11-28: "pola
-        -- pembangunan ai ... selalu menjebak dirinya sendiri"; HQ F2 11x11 yang titik tengahnya di luar kotak lolos
-        -- pengecekan lama, jadi bangunan menempel dan unit terkurung di celahnya).
-        local cari = 100
-        for _, u in ipairs(sp.GetUnitsInRectangle(x - hx - cari, z - hz - cari, x + hx + cari, z + hz + cari)) do
-            local ud = UnitDefs[sp.GetUnitDefID(u)]
-            if ud and (ud.isBuilding or ud.speed == 0) then
-                local ux, _, uz = sp.GetUnitPosition(u)
-                if math.abs(ux - x) < hx + ud.xsize * 4 and math.abs(uz - z) < hz + ud.zsize * 4 then return false end
-            end
-        end
-        for _, l in ipairs(aturan.ladang or {}) do
-            if jarak2(x, z, l[1], l[2]) < (hx + 40)^2 then return false end
-        end
-        return true
-    end
-
-    local function cobaTapak(def, x, z, jarakTepi)
-        local px, py, pz = sp.Pos2BuildPos(def, x, 0, z, hadap)
+    local function cobaTapak(def, x, z, jarakTepi, kerja, arahBangun)
+        arahBangun = arahBangun or hadap
+        local px, py, pz = sp.Pos2BuildPos(def, x, 0, z, arahBangun)
         if px < 64 or pz < 64 or px > Game.mapSizeX - 64 or pz > Game.mapSizeZ - 64 then return end
-        if sp.TestBuildOrder(def, px, py, pz, hadap) ~= 2 then return end
-        if jarakTepi and not lahanBebas(def, px, pz, jarakTepi) then return end
-        if not jarakTepi then
-            local data = UnitDefs[def]
-            local hx, hz = data.xsize * 4, data.zsize * 4
-            if #sp.GetFeaturesInRectangle(px - hx, pz - hz, px + hx, pz + hz) > 0 then return end
-        end
-        return px, py, pz
+        if sp.TestBuildOrder(def, px, py, pz, arahBangun) ~= 2 then return end
+        if not tapakBangun.lahan(tim, def, px, pz, arahBangun, jarakTepi, jarakTepi ~= nil) then return end
+        if kerja and not tapakBangun.jangkauan(kerja, px, py, pz) then return end
+        return px, py, pz, arahBangun
     end
 
-    local function cariEkstraktor()
-        local calon = {}
-        -- Deathmatch: ladang di luar separuh sendiri juga diincar (keputusan user 2026-11-26), dengan radius aman 400.
-        for _, l in ipairs(aturan.ladang or {}) do
-            if wilayahSendiri(l[1], l[2]) or aturan.mode == "hancur" then calon[#calon + 1] = l end
-        end
-        table.sort(calon, function(a, b) return jarak2(a[1], a[2], bx, bz) < jarak2(b[1], b[2], bx, bz) end)
-        for _, l in ipairs(calon) do
-            local terancam = false
-            for _, u in ipairs(sp.GetUnitsInCylinder(l[1], l[2], wilayahSendiri(l[1], l[2]) and 160 or 400)) do
-                if not sp.AreTeamsAllied(sp.GetUnitTeam(u), tim) then terancam = true break end
-            end
-            if not terancam then
-                local x, y, z = cobaTapak(ekstraktor, l[1], l[2])
-                if x then return x, y, z end
-            end
-        end
-    end
+    local aturanEkspansi = {
+        tim = tim, def = ekstraktor, porsi = tingkat.porsiLadang,
+        wilayah = wilayahSendiri, tapak = cobaTapak,
+        panas = garis and garis.Panas or function() return 0 end,
+    }
 
-    -- Deathmatch: insinyur ikut merebut sumber mineral (keputusan user 2026-11-26). Ladang kosong yang sedang dijaga
-    -- unit tempur sendiri (dalam 350 elmo) dan tanpa musuh dalam 400 elmo; terdekat dari markas dulu.
-    local function cariEkspansi()
-        local calon = {}
-        for _, l in ipairs(aturan.ladang or {}) do calon[#calon + 1] = l end
-        table.sort(calon, function(a, b) return jarak2(a[1], a[2], bx, bz) < jarak2(b[1], b[2], bx, bz) end)
-        for _, l in ipairs(calon) do
-            local aman, dijaga = true, false
-            for _, u in ipairs(sp.GetUnitsInCylinder(l[1], l[2], 400)) do
-                local t = sp.GetUnitTeam(u)
-                if not sp.AreTeamsAllied(t, tim) then aman = false break end
-                if t == tim and tempurSet[sp.GetUnitDefID(u)] then
-                    local ux, _, uz = sp.GetUnitPosition(u)
-                    if jarak2(ux, uz, l[1], l[2]) < 350^2 then dijaga = true end
-                end
-            end
-            if aman and dijaga then
-                local x, y, z = cobaTapak(ekstraktor, l[1], l[2])
-                if x then return x, y, z end
-            end
-        end
+    local function pesanEkstraktor(kerja, frame)
+        local bolehLuar = hancur and frame >= tingkat.ekspansiLuarMulai * Game.gameSpeed
+        local x, y, z, id = ekspansi.cari(aturanEkspansi, kerja, frame, bolehLuar)
+        if not x then return false end
+        if not tapakBangun.perintah(kerja, ekstraktor, x, y, z, hadap) then return false end
+        ekspansi.pesan(aturanEkspansi, kerja, id, x, z, frame)
+        ekspansiTerakhir = frame
+        return true
     end
 
     -- Ladang sendiri yang tertutup bangkai (ekstraktor hancur, tank mati di atasnya): cobaTapak menolak tapak berfitur,
@@ -364,30 +323,52 @@ local function buatPengendali(tim, rencana)
         end
     end
 
-    -- Cincin persegi di sekitar jangkar di depan markas, langkah 48 elmo.
-    local function cariLahan(def)
-        -- 🟡 Celah 56 elmo (7 m, lebih dari tapak tank F2 6 m) dan 72 untuk pabrik supaya jalur keluar terbuka.
-        local jarakTepi = (def == pabrik or def == pabrikRobot) and 72 or 56
-        -- Jangkar diacak tiap bangunan supaya bentuk base tidak selalu sama (bug user 2026-11-28: "pola pembangunan
-        -- ai selalu sama"). math.random di gadget synced memakai RNG sinkron Recoil.
-        local dep, lat = math.random(130, 250), math.random(-140, 140)
-        local ax, az = bx + maju[1] * dep - maju[2] * lat, bz + maju[2] * dep + maju[1] * lat
-        for r = 0, 14 do
-            for i = -r, r do
-                for _, o in ipairs(r == 0 and {{0, 0}} or {{i, -r}, {i, r}, {-r, i}, {r, i}}) do
-                    local x, z = ax + o[1] * 48, az + o[2] * 48
+    -- Satu acuan per sisi markas. Isi empat petak sebaris sebelum bergeser ke baris berikutnya.
+    local function cariEnergi(kerja)
+        local ax, az = maju[1], maju[2]
+        local tanda = tim % 2 == 0 and 1 or -1
+        for _, sisi in ipairs({tanda, -tanda}) do
+            for baris = 0, 3 do
+                local lat = (240 + 144 * baris) * sisi
+                for _, dep in ipairs({-192, -64, 64, 192}) do
+                    local x, z = bx + ax * dep - az * lat, bz + az * dep + ax * lat
                     if wilayahSendiri(x, z) then
-                        local px, py, pz = cobaTapak(def, x, z, jarakTepi)
-                        if px then return px, py, pz end
+                        local px, py, pz, f = cobaTapak(pompa, x, z, 56, kerja)
+                        if px then return px, py, pz, f end
                     end
                 end
             end
         end
     end
 
-    -- Menara pertahanan: di depan markas menghadap musuh, dalam radius daya markas (46 m = 368 elmo) supaya
-    -- selalu tersambung jaringan daya, berjarak >= 100 elmo dari menara lain.
-    local function cariMenara()
+    local function cobaPabrik(def, x, z, kerja)
+        for _, beda in ipairs({0, 2, 1, 3}) do
+            local px, py, pz, f = cobaTapak(def, x, z, 72, kerja, (hadap + beda) % 4)
+            if px then return px, py, pz, f end
+        end
+    end
+
+    -- Cincin persegi di sekitar sisi depan markas. Arah keluar pabrik diuji per kandidat.
+    local function cariLahan(def, kerja)
+        local dep, lat = 230, tim % 2 == 0 and 96 or -96
+        local ax, az = bx + maju[1] * dep - maju[2] * lat, bz + maju[2] * dep + maju[1] * lat
+        for r = 0, 14 do
+            for i = -r, r do
+                for _, o in ipairs(r == 0 and {{0, 0}} or {{i, -r}, {i, r}, {-r, i}, {r, i}}) do
+                    local x, z = ax + o[1] * 48, az + o[2] * 48
+                    if wilayahSendiri(x, z) then
+                        local px, py, pz, f
+                        if pabrikProduk[def] then px, py, pz, f = cobaPabrik(def, x, z, kerja)
+                        else px, py, pz, f = cobaTapak(def, x, z, 56, kerja) end
+                        if px then return px, py, pz, f end
+                    end
+                end
+            end
+        end
+    end
+
+    -- Menara pangkalan di depan markas, berjarak minimal 100 elmo dari menara lain.
+    local function cariMenara(kerja)
         local sx, sz = -maju[2], maju[1]
         local ada = sp.GetTeamUnitsByDefs(tim, menara)
         -- Posisi lebih banyak karena celah antarbangunan kini lebih lebar (2026-11-28).
@@ -395,7 +376,7 @@ local function buatPengendali(tim, rencana)
             for _, dep in ipairs({250, 200, 300, 150, 120}) do
                 local x, z = bx + maju[1] * dep + sx * lat, bz + maju[2] * dep + sz * lat
                 if jarak2(x, z, bx, bz) < 320^2 then
-                    local px, py, pz = cobaTapak(menara, x, z, 20)
+                    local px, py, pz = cobaTapak(menara, x, z, 20, kerja)
                     local renggang = px and jarak2(px, pz, bx, bz) < 340^2
                     for _, m in ipairs(ada) do
                         local mx, _, mz = sp.GetUnitPosition(m)
@@ -407,14 +388,8 @@ local function buatPengendali(tim, rencana)
         end
     end
 
-    -- Pos jaga tambang: ekstraktor sendiri di luar jangkauan daya markas (> 450 elmo) dijaga menara bertenaga Gardu
-    -- (jangkauan daya 19 m = 152 elmo, tidak perlu tersambung markas). Prioritas: tambang yang pernah diserang,
-    -- lalu yang paling dekat musuh. Mengembalikan def, x, y, z bangunan berikutnya (Gardu dulu, lalu menara).
-    -- Pos jaga tambang tanpa kuota (✅ user 2026-11-28: "gaperlu kasih kuota untuk menara, lepas aja, biar AI
-    -- memutuskan sendiri"). Tambang jauh yang belum dijaga menara dalam 260 elmo jadi calon; skor = nilai kelompok
-    -- (ekstraktor sendiri dalam 300 elmo x 800) + 5000 kalau diserang 3 menit terakhir - jarak ke musuh. Menara yang
-    -- hancur membuat tambangnya jadi calon lagi. Batasnya hanya ekonomi (energi bersih, lihat pemanggil).
-    local function cariPosLadang(frame)
+    -- Pos jaga untuk tambang terpencil. Dahulukan kelompok spot yang pernah diserang.
+    local function cariPosLadang(frame, kerja)
         local menaraKita = sp.GetTeamUnitsByDefs(tim, menara)
         local ekstraktorKita = sp.GetTeamUnitsByDefs(tim, ekstraktor)
         local musuh = {}
@@ -460,74 +435,12 @@ local function buatPengendali(tim, rencana)
         end
         if not terbaik then return end
         local x, z = terbaik.x, terbaik.z
-        -- Gardu sendiri (jadi atau sedang dibangun) yang cukup dekat dengan tambang ini.
-        local g
-        for _, u in ipairs(sp.GetTeamUnitsByDefs(tim, gardu)) do
-            local gx, _, gz = sp.GetUnitPosition(u)
-            if gx and jarak2(gx, gz, x, z) < 160^2 then g = {x = gx, z = gz} end
-        end
-        local function spiral(def, cx, cz, syarat, jangkau)
-            for r = 0, jangkau or 4 do
-                for i = -r, r do
-                    for _, o in ipairs(r == 0 and {{0, 0}} or {{i, -r}, {i, r}, {-r, i}, {r, i}}) do
-                        local px, py, pz = cobaTapak(def, cx + o[1] * 24, cz + o[2] * 24, 16)
-                        if px and syarat(px, pz) then return px, py, pz end
-                    end
-                end
-            end
-        end
-        if not g then
-            -- Gardu di belakang tambang (arah markas sendiri), 60-110 elmo.
-            local px, py, pz = spiral(gardu, x - arahX * 60, z - arahZ * 60, function(px, pz)
-                return jarak2(px, pz, x, z) < 130^2 end)
-            if px then return gardu, px, py, pz end
-            return
-        end
-        -- Menara di samping/depan tambang menghadap musuh, dalam jangkauan daya Gardu (< 145 elmo dari Gardu;
-        -- jangkauan Gardu 152). Area dicari lebih luas (6 cincin) karena tapak ekstraktor dan celah antarbangunan
-        -- (uji 2026-11-28: dulu menara hampir selalu gagal mendapat lahan).
-        local px, py, pz = spiral(menara, x + arahX * 30, z + arahZ * 30, function(px, pz)
-            return jarak2(px, pz, g.x, g.z) < 145^2 end, 6)
-        if px then return menara, px, py, pz end
-    end
-
-    -- Bangunan butuh daya (menara, radar) yang padam: kalau di luar jangkauan sumber daya (markas 368, Relay
-    -- tersambung 192, Gardu menyala 152 elmo; sama dengan daya_fraksi1.lua) -> Gardu di sebelahnya. Kalau di dalam
-    -- jangkauan berarti energi habis -> pompa minyak. Mengembalikan def, x, y, z.
-    local function perbaikiDaya()
-        local sumber = {}
-        for _, u in ipairs(sp.GetTeamUnitsByDefs(tim, hq)) do sumber[#sumber + 1] = {u, 368} end
-        for _, u in ipairs(sp.GetTeamUnitsByDefs(tim, relay)) do
-            if sp.GetUnitRulesParam(u, "daya_fraksi1") == 1 then sumber[#sumber + 1] = {u, 192} end
-        end
-        for _, u in ipairs(sp.GetTeamUnitsByDefs(tim, gardu)) do
-            -- Gardu yang masih dibangun dihitung juga, supaya tidak dobel.
-            if sp.GetUnitIsBeingBuilt(u) or sp.GetUnitRulesParam(u, "daya_fraksi1") == 1 then sumber[#sumber + 1] = {u, 152} end
-        end
-        for _, def in ipairs({menara, radar}) do
-            for _, u in ipairs(sp.GetTeamUnitsByDefs(tim, def)) do
-                if not sp.GetUnitIsBeingBuilt(u) and sp.GetUnitRulesParam(u, "daya_fraksi1") == 0 then
-                    local x, _, z = sp.GetUnitPosition(u)
-                    local terjangkau = false
-                    for _, s2 in ipairs(sumber) do
-                        local sx, _, sz = sp.GetUnitPosition(s2[1])
-                        if sx and jarak2(sx, sz, x, z) <= (s2[2] - 8)^2 then terjangkau = true break end
-                    end
-                    if not terjangkau then
-                        -- Gardu 50-130 elmo dari bangunan (jangkauan Gardu 152), lingkar 16 arah, mulai dari sisi
-                        -- yang menghadap markas sendiri.
-                        local dasar = math.atan2(bz - z, bx - x)
-                        for _, r in ipairs({60, 90, 120, 50, 130}) do
-                            for k = 0, 15 do
-                                local a = dasar + (k % 2 == 0 and 1 or -1) * math.floor((k + 1) / 2) * math.pi / 8
-                                local px, py, pz = cobaTapak(gardu, x + math.cos(a) * r, z + math.sin(a) * r)
-                                if px and jarak2(px, pz, x, z) < 140^2 then return gardu, px, py, pz end
-                            end
-                        end
-                    else
-                        local px, py, pz = cariLahan(pompa)
-                        if px then return pompa, px, py, pz end
-                    end
+        local cx, cz = x + arahX * 30, z + arahZ * 30
+        for r = 0, 6 do
+            for i = -r, r do
+                for _, o in ipairs(r == 0 and {{0, 0}} or {{i, -r}, {i, r}, {-r, i}, {r, i}}) do
+                    local px, py, pz = cobaTapak(menara, cx + o[1] * 24, cz + o[2] * 24, 16, kerja)
+                    if px and jarak2(px, pz, x, z) < 145^2 then return px, py, pz end
                 end
             end
         end
@@ -554,12 +467,8 @@ local function buatPengendali(tim, rencana)
         return ax / p, az / p
     end
 
-    -- Radar (keputusan user 2026-11-26: "ai selalu bangun radar untuk daerah yang menurut dia ga ke cover radar
-    -- (titik buta) tapi radar bukan prioritas utama ... radar utama untuk base utama, lalu di iron ektraktor yang jauh").
-    -- Pertama di base utama (belakang markas, dalam jangkauan daya). Sesudahnya di tambang jauh yang sekitarnya belum
-    -- tertutup radar sekutu (cek langsung ke engine, jadi bayangan bukit ikut terhitung). Daya radar jauh diurus
-    -- perbaikiDaya (Gardu). Mengembalikan x, y, z.
-    local function cariRadar()
+    -- Prioritaskan radar markas, lalu tambang jauh dengan area yang belum terlihat radar sekutu.
+    local function cariRadar(kerja)
         local semua = sp.GetTeamUnitsByDefs(tim, radar)
         if #semua >= (tingkat.radar or 0) then return end
         local adaBase = false
@@ -571,7 +480,7 @@ local function buatPengendali(tim, rencana)
             local sx, sz = -maju[2], maju[1]
             for _, lat in ipairs({0, 90, -90, 160, -160}) do
                 for _, dep in ipairs({-140, -200, -80, 0}) do
-                    local px, py, pz = cobaTapak(radar, bx + maju[1] * dep + sx * lat, bz + maju[2] * dep + sz * lat, 16)
+                    local px, py, pz = cobaTapak(radar, bx + maju[1] * dep + sx * lat, bz + maju[2] * dep + sz * lat, 16, kerja)
                     if px and jarak2(px, pz, bx, bz) < 330^2 then return px, py, pz end
                 end
             end
@@ -602,17 +511,11 @@ local function buatPengendali(tim, rencana)
         end
         table.sort(calon, function(a, b) return a.d < b.d end)
         for _, c in ipairs(calon) do
-            -- Di belakang tambang; kalau ada Gardu dekat, dalam jangkauannya supaya langsung menyala.
-            local g
-            for _, u in ipairs(sp.GetTeamUnitsByDefs(tim, gardu)) do
-                local gx, _, gz = sp.GetUnitPosition(u)
-                if gx and jarak2(gx, gz, c.x, c.z) < 200^2 then g = {gx, gz} end
-            end
             for r = 0, 4 do
                 for i = -r, r do
                     for _, o in ipairs(r == 0 and {{0, 0}} or {{i, -r}, {i, r}, {-r, i}, {r, i}}) do
-                        local px, py, pz = cobaTapak(radar, c.x - c.ax * 90 + o[1] * 24, c.z - c.az * 90 + o[2] * 24, 16)
-                        if px and (not g or jarak2(px, pz, g[1], g[2]) < 140^2) then return px, py, pz end
+                        local px, py, pz = cobaTapak(radar, c.x - c.ax * 90 + o[1] * 24, c.z - c.az * 90 + o[2] * 24, 16, kerja)
+                        if px then return px, py, pz end
                     end
                 end
             end
@@ -620,39 +523,58 @@ local function buatPengendali(tim, rencana)
     end
 
     local gagalDilapor = {}
-    local function tempatBangun(b)
+    local function tempatBangun(b, kerja, frame)
+        local def = b.def
+        if def == pompa then
+            local x, y, z, f = cariEnergi(kerja)
+            if x then return x, y, z, f end
+        end
         for _, t in ipairs(b.tapak or {}) do
-            local x, y, z = cobaTapak(b.def, t[1], t[2], 40)
-            if x then return x, y, z end
+            local x, y, z, f
+            if pabrikProduk[def] then x, y, z, f = cobaPabrik(def, t[1], t[2], kerja)
+            else x, y, z, f = cobaTapak(def, t[1], t[2], 40, kerja) end
+            if x then return x, y, z, f end
         end
-        local x, y, z
-        if b.def == ekstraktor then x, y, z = cariEkstraktor()
-        elseif b.def == menara then x, y, z = cariMenara()
-        else x, y, z = cariLahan(b.def) end
-        if not x and not gagalDilapor[b.def] then
-            gagalDilapor[b.def] = true
-            sp.Echo(string.format("AI tim %d: tidak ada tapak untuk %s di sekitar (%d, %d)", tim, UnitDefs[b.def].name, bx, bz))
+        local x, y, z, f
+        if b.tujuan == "pos" then
+            x, y, z = cariPosLadang(frame, kerja)
+            if x and frame - posTerakhir < 90 * Game.gameSpeed then
+                local kx, _, kz = sp.GetUnitPosition(kerja)
+                if jarak2(kx, kz, x, z) > 1500^2 then return end
+            end
+            return x, y, z, hadap
+        elseif def == menara then x, y, z = cariMenara(kerja)
+        elseif def == radar then return cariRadar(kerja)
+        else x, y, z, f = cariLahan(def, kerja) end
+        if not x and not gagalDilapor[def] then
+            gagalDilapor[def] = true
+            sp.Echo(string.format("AI tim %d: tidak ada tapak untuk %s di sekitar (%d, %d)", tim, UnitDefs[def].name, bx, bz))
         end
-        return x, y, z
+        return x, y, z, f or hadap
     end
 
     local function produksiBerbobot(produsen, daftar, terlihat)
         if not produsen or not bisaProduksi(produsen) then return end
+        local frame = sp.GetGameFrame()
         local terbaik, nilaiTerbaik
         for _, b in ipairs(daftar) do
             local hidup = sp.GetTeamUnitDefCount(tim, b.def)
             -- Otak brutal, pembukaan kilat (3 menit): sampai 4 pengintai dulu untuk balapan titik (titik yang
             -- dipegang di menit 4 menebak pemenang 79% dari 127 ronde uji).
-            local kilat = otak and tingkat.kilat and b.def == pengintai and sp.GetGameFrame() < 180 * Game.gameSpeed
+            local kilat = otak and tingkat.kilat and b.def == pengintai and frame < 180 * Game.gameSpeed
+            -- Expert menyiapkan satu pengintai untuk raid awal, lalu kembali ke bobot produksi biasa.
+            local pengintaiAwal = tingkat.pengintaiAwal and b.def == pengintai and not diproduksi[b.def]
+                and frame < 150 * Game.gameSpeed
             local maks = kilat and 4 or b.maks
             if maks and b.perRadar then maks = maks + terlihat.radarJauh end
             -- Pilih berdasarkan bobot dulu, baru cek biaya (bawah). Dulu hanya unit yang biayanya sudah penuh di stok
             -- yang ikut dipilih: Destroyer (280 besi) dan artileri (200) hampir tidak pernah lolos (uji 2026-11-26).
             if not maks or hidup < maks then
                 -- Jumlah musuh terlihat dibatasi 15 supaya gerombolan robot tidak membuat bobot pengintai membengkak.
-                local bobot = (b.dasar + b.lawanBerat * math.min(15, terlihat.berat) + b.lawanRingan * math.min(15, terlihat.ringan)
-                    + (b.lawanMenara or 0) * terlihat.menara + (b.perRadar or 0) * terlihat.radarJauh)
-                    * (otak and otak.KaliProduksi(b.def) or 1) * belajar.Kali(b.def) * (kilat and 20 or 1)
+                local respons = b.lawanBerat * math.min(15, terlihat.berat) + b.lawanRingan * math.min(15, terlihat.ringan)
+                    + (b.lawanMenara or 0) * terlihat.menara
+                local bobot = (b.dasar + tingkat.counter * respons + (b.perRadar or 0) * terlihat.radarJauh)
+                    * (otak and otak.KaliProduksi(b.def) or 1) * belajar.Kali(b.def) * ((kilat or pengintaiAwal) and 20 or 1)
                 local nilai = bobot / (1 + (diproduksi[b.def] or 0) * .35)
                 if not nilaiTerbaik or nilai > nilaiTerbaik then terbaik, nilaiTerbaik = b.def, nilai end
             end
@@ -670,7 +592,7 @@ local function buatPengendali(tim, rencana)
         local hasil = {berat = 0, ringan = 0, menara = 0, radarJauh = #radarJauh()}
         for _, t in ipairs(sp.GetTeamList()) do
             if not sp.AreTeamsAllied(t, tim) then
-                for _, u in ipairs(sp.GetTeamUnitsByDefs(t, menara)) do
+                for _, u in ipairs(sp.GetTeamUnitsByDefs(t, menaraSemua)) do
                     local p = sp.GetUnitLosState(u, sekutu, false)
                     if p and (p.los or p.prevLos) then hasil.menara = math.min(5, hasil.menara + 1) end
                 end
@@ -693,7 +615,16 @@ local function buatPengendali(tim, rencana)
         if not c then macet[kerja] = nil return end
         local kunci = c.id .. ":" .. table.concat(c.params, ",")
         local m = macet[kerja]
-        if not m or m.kunci ~= kunci then macet[kerja] = {kunci = kunci, frame = frame} return end
+        if not m or m.kunci ~= kunci then
+            local x, _, z = sp.GetUnitPosition(kerja)
+            macet[kerja] = {kunci = kunci, frame = frame, x = x, z = z}
+            return
+        end
+        if c.id < 0 then
+            if sp.GetUnitIsBuilding(kerja) then m.frame = frame; return end
+            local x, _, z = sp.GetUnitPosition(kerja)
+            if jarak2(x, z, m.x, m.z) > 48^2 then m.frame, m.x, m.z = frame, x, z end
+        end
         local batas = (c.id == CMD.RECLAIM and 20 or 75) * Game.gameSpeed
         if frame - m.frame > batas then
             sp.GiveOrderToUnit(kerja, CMD.STOP, {}, 0)
@@ -705,18 +636,19 @@ local function buatPengendali(tim, rencana)
         local markas = unitJadi(hq)[1]
         local pekerja = unitJadi(insinyur)
         -- Insinyur tambahan baru dibuat setelah pabrik pertama jadi, supaya unit tempur pertama tidak tertunda.
-        -- Jumlah insinyur ikut pemasukan (gaya BAR): +1 per 8 besi/detik, paling banyak +6.
+        -- Jumlah insinyur mengikuti pemasukan, paling banyak +6.
         local _, _, _, besiMasuk = sp.GetTeamResources(tim, "metal")
         local targetInsinyur = (pabrikJadi[1] or robotJadi[1])
-            and tingkat.insinyur + math.min(6, math.floor((besiMasuk or 0) / 8)) or 1
+            and tingkat.insinyur + math.min(6, math.floor((besiMasuk or 0) / tingkat.besiPerInsinyur)) or 1
         if markas and sp.GetTeamUnitDefCount(tim, insinyur) < targetInsinyur
             and bisaProduksi(markas) and mampu(insinyur) then
             sp.GiveOrderToUnit(markas, -insinyur, {}, 0)
         end
         local pulih = pernahPunyaPabrik[pabrik] and not pabrikJadi[1] and pabrik
             or pernahPunyaPabrik[pabrikRobot] and not robotJadi[1] and pabrikRobot
-        local dipesan = {}
+        local bongkar = {}
         local frame = sp.GetGameFrame()
+        tapakBangun.perbarui(frame)
         for _, kerja in ipairs(pekerja) do
           if kabur[kerja] and frame - kabur[kerja] < 8 * Game.gameSpeed then
             -- Sedang kabur: biarkan perintah MOVE-nya.
@@ -729,6 +661,7 @@ local function buatPengendali(tim, rencana)
                 if sp.GetUnitCurrentCommand(kerja) == CMD.GUARD then sp.GiveOrderToUnit(kerja, CMD.STOP, {}, 0) end
             end
             periksaMacet(kerja, frame)
+            ekspansi.tinjau(aturanEkspansi, kerja, frame)
             -- Otak brutal: insinyur terakhir (kalau ada 2 atau lebih) merawat unit yang mundur, mendahului kerja lain.
             local rawat = otak and #pekerja >= 2 and kerja == pekerja[#pekerja] and otak.TugasPerbaikan(kerja)
             if not rawat and sp.GetUnitCommandCount(kerja) == 0 then
@@ -742,142 +675,57 @@ local function buatPengendali(tim, rencana)
                         break
                     end
                 end
-                -- Sadar energi, tanpa kuota pompa (✅ user 2026-11-28: AI memutuskan sendiri): pompa didahulukan kalau stok
-                -- menipis dan pemasukan bersih < 12, atau pemasukan bersih < 4. Dulu maksimal 6 pompa; dengan ekspansi
-                -- rakus energi bersih sering minus sehingga pos jaga tambang (Gardu + menara) tidak pernah dibangun.
-                -- Paling banyak 2 pompa dipesan/dibangun sekaligus.
-                local e, _, _, eIn, eOut = sp.GetTeamResources(tim, "energy")
-                local pompaJalan = dipesan[pompa] or 0
-                for _, u in ipairs(sp.GetTeamUnitsByDefs(tim, pompa)) do
-                    if sp.GetUnitIsBeingBuilt(u) then pompaJalan = pompaJalan + 1 end
-                end
-                local bersih = eIn - (eOut or 0)
-                if not selesai and ((e < 600 and bersih < 12) or bersih < 4) and pompaJalan < 2 and mampu(pompa) then
-                    local x, y, z = cariLahan(pompa)
-                    if x then
-                        sp.GiveOrderToUnit(kerja, -pompa, {x, y, z, hadap}, 0)
-                        dipesan[pompa] = (dipesan[pompa] or 0) + 1
-                        selesai = true
-                    end
-                end
-                -- Hard/Brutal: bersihkan bangkai di ladang sendiri supaya ekstraktor bisa dibangun ulang.
-                if not selesai and tingkat.bersihkan then
-                    local f = bangkaiLadang()
-                    if f and not dipesan["bangkai" .. f] then
-                        sp.GiveOrderToUnit(kerja, CMD.RECLAIM, {f + Game.maxUnits}, 0)
-                        dipesan["bangkai" .. f] = 1
-                        selesai = true
-                    end
-                end
-                -- Menara/radar padam: Gardu kalau di luar jangkauan daya, pompa kalau energi habis (jeda 30 detik).
-                if not selesai and frame - dayaTerakhir > 30 * Game.gameSpeed then
-                    local def, x, y, z = perbaikiDaya()
-                    if def and mampu(def, .5) then
-                        sp.GiveOrderToUnit(kerja, -def, {x, y, z, hadap}, 0)
-                        dipesan[def] = (dipesan[def] or 0) + 1
-                        dayaTerakhir = frame
-                        selesai = true
-                    end
-                end
-                -- Markas diserang (20 detik terakhir, dalam 900 elmo): menara didahulukan sampai kuota tingkat.
-                local nMenara = punya(menara) + (dipesan[menara] or 0)
-                local energiCukup = true -- bangunan tidak memakai energi sejak 2026-11-29
-                if not selesai and serangan and frame - serangan.frame < 20 * Game.gameSpeed
-                    and jarak2(serangan.x, serangan.z, bx, bz) < 900^2 and nMenara < batasMenara
-                    and energiCukup and mampu(menara, .5) then
-                    local x, y, z = cariMenara()
-                    if x then
-                        sp.GiveOrderToUnit(kerja, -menara, {x, y, z, hadap}, 0)
-                        dipesan[menara] = (dipesan[menara] or 0) + 1
-                        selesai = true
-                    end
-                end
-                local kurang = false -- rencana bangun masih punya item yang bisa dibangun (radar menunggu)
-                for _, b in ipairs(rencanaBangun) do
-                    local ada = punya(b.def) + (dipesan[b.def] or 0)
-                    if ada < b.jumlah and not gagalDilapor[b.def] and (b.def ~= menara or energiCukup) then kurang = true end
-                end
                 if not selesai then
-                    for _, b in ipairs(rencanaBangun) do
-                        local boleh = (not pulih or b.def == pulih or b.def == ekstraktor or b.def == pompa)
-                            and (b.def ~= menara or energiCukup)
-                        local ada = punya(b.def) + (dipesan[b.def] or 0)
-                        if boleh and ada < b.jumlah then
-                            if mampu(b.def, .5) then
-                                local x, y, z = tempatBangun(b)
-                                if x then
-                                    sp.GiveOrderToUnit(kerja, -b.def, {x, y, z, hadap}, 0)
-                                    dipesan[b.def] = (dipesan[b.def] or 0) + 1
-                                    selesai = true
-                                end
+                    local e, _, eTarik, eMasuk, eKeluar = sp.GetTeamResources(tim, "energy")
+                    local stokBesi = sp.GetTeamResources(tim, "metal")
+                    local bersih = eMasuk - eKeluar
+                    local listrikMacet = e < 300 and eTarik > eMasuk
+                    local function jumlah(def)
+                        return punya(def) + tapakBangun.jumlah(tim, def)
+                    end
+                    local pompaJalan = jumlah(pompa) - #unitJadi(pompa)
+                    local pabrikJalan = jumlah(pabrik) - #pabrikJadi
+                    local perluEnergi = pompaJalan < 2 and (listrikMacet or (e < 600 and bersih < 12) or bersih < 4)
+                    local bisaKonverter = bisaMembangunKonverter and (pabrikJadi[1] or robotJadi[1])
+                        and not listrikMacet and not perluEnergi
+                        and (#pekerja > 1 or jumlah(ekstraktor) == #unitJadi(ekstraktor))
+                        and EkonomiKonverter.bolehBangun(UnitDefs[konverter],
+                            jumlah(konverter) - #unitJadi(konverter), e, bersih, stokBesi, tingkat)
+                        and mampu(konverter, .5)
+                    local waktu = frame / Game.gameSpeed
+                    local tugas = RencanaBangun.pilih({
+                        rencana = rencanaBangun, gagal = gagalDilapor, mampu = mampu, jumlah = jumlah,
+                        pompa = pompa, pabrik = pabrik, menara = menara, radar = radar, ekstraktor = ekstraktor,
+                        konverter = konverter, bisaKonverter = bisaKonverter,
+                        pulih = pulih, waktu = waktu, batasMenara = batasMenara, batasRadar = tingkat.radar or 0,
+                        jedaRadar = (frame - radarTerakhir) / Game.gameSpeed, bersihkan = tingkat.bersihkan,
+                        perluEnergi = perluEnergi,
+                        bisaEkspansi = not listrikMacet and frame - ekspansiTerakhir >= tingkat.ekspansiJeda * Game.gameSpeed,
+                        perluPabrik = #pabrikJadi > 0 and pabrikJalan == 0 and jumlah(pabrik) < 8 and stokBesi > tingkat.stokPabrik,
+                        perluPos = (waktu > 300 or next(ladangDiserang)) and frame - posTerakhir > 25 * Game.gameSpeed,
+                        markasDiserang = serangan and frame - serangan.frame < 20 * Game.gameSpeed
+                            and jarak2(serangan.x, serangan.z, bx, bz) < 900^2,
+                    })
+                    local dicoba = {}
+                    for _, b in ipairs(tugas) do
+                        if b.tujuan == "bersihkan" then
+                            local f = bangkaiLadang()
+                            if f and not bongkar[f] then
+                                selesai = sp.GiveOrderToUnit(kerja, CMD.RECLAIM, {f + Game.maxUnits}, 0)
+                                bongkar[f] = selesai
                             end
-                            -- Rencana berurutan: item yang belum terpenuhi dan belum mampu menahan item sesudahnya,
-                            -- kecuali tidak ada tempat (lanjut ke item berikutnya).
-                            if selesai or mampu(b.def, .5) == false then break end
+                        elseif b.def == ekstraktor then
+                            if not dicoba[ekstraktor] then selesai = pesanEkstraktor(kerja, frame) end
+                        else
+                            local x, y, z, f = tempatBangun(b, kerja, frame)
+                            if x then
+                                selesai = tapakBangun.perintah(kerja, b.def, x, y, z, f or hadap)
+                                if selesai and b.tujuan == "pos" then posTerakhir = frame end
+                                if selesai and b.def == radar then radarTerakhir = frame end
+                            end
                         end
-                    end
-                end
-                -- Pos jaga tambang jauh: mulai menit 5 (atau begitu tambang diserang). Dicek sebelum ekspansi supaya tambang
-                -- yang sudah ada dijaga dulu (uji 2026-11-28: sesudahnya hanya 1 pos dalam 18 menit). Tanpa syarat energi
-                -- sejak bangunan tidak memakai energi (2026-11-29).
-                if not selesai and not pulih and (frame > 300 * Game.gameSpeed or next(ladangDiserang))
-                    and frame - posTerakhir > 25 * Game.gameSpeed then
-                    local def, x, y, z = cariPosLadang(frame)
-                    -- Yang mengerjakan insinyur dekat (< 1500 elmo, biasanya yang sedang ekspansi). Insinyur di markas baru
-                    -- boleh kalau 90 detik tidak ada yang dekat (uji 2026-11-28: insinyur dari markas berjalan 3 km).
-                    if def and def ~= pompa then
-                        local kx, _, kz = sp.GetUnitPosition(kerja)
-                        if jarak2(kx, kz, x, z) > 1500^2 and frame - posTerakhir < 90 * Game.gameSpeed then def = nil end
-                    end
-                    if def and x and mampu(def, .5) then
-                        sp.GiveOrderToUnit(kerja, -def, {x, y, z, hadap}, 0)
-                        dipesan[def] = (dipesan[def] or 0) + 1
-                        posTerakhir = frame
-                        selesai = true
-                    end
-                end
-                -- Ekspansi rakus (gaya BAR, ✅ user 2026-11-28): setelah rencana, insinyur terus membangun ekstraktor di
-                -- semua ladang kosong yang aman, tanpa kuota: wilayah sendiri dulu, lalu ladang di luar yang dijaga
-                -- pasukan. Semua mode, jeda 8 detik antarperintah.
-                if not selesai and not pulih and frame - ekspansiTerakhir > 8 * Game.gameSpeed and mampu(ekstraktor, .5) then
-                    local x, y, z = cariEkstraktor()
-                    if not x then x, y, z = cariEkspansi() end
-                    if x then
-                        sp.GiveOrderToUnit(kerja, -ekstraktor, {x, y, z, hadap}, 0)
-                        dipesan[ekstraktor] = (dipesan[ekstraktor] or 0) + 1
-                        ekspansiTerakhir = frame
-                        selesai = true
-                    end
-                end
-                -- Pabrik tambahan saat besi menumpuk (> 50% gudang), paling banyak 8 Vehicle Factory, satu per satu.
-                if not selesai and not pulih and #pabrikJadi > 0 then
-                    local stokBesi, gudangBesi = sp.GetTeamResources(tim, "metal")
-                    local nPabrik = #sp.GetTeamUnitsByDefs(tim, pabrik) + (dipesan[pabrik] or 0)
-                    local adaDibangun = false
-                    for _, u in ipairs(sp.GetTeamUnitsByDefs(tim, pabrik)) do
-                        if sp.GetUnitIsBeingBuilt(u) then adaDibangun = true end
-                    end
-                    if stokBesi > .5 * math.max(1, gudangBesi) and nPabrik < 8 and not adaDibangun then
-                        local x, y, z = cariLahan(pabrik)
-                        if x then
-                            sp.GiveOrderToUnit(kerja, -pabrik, {x, y, z, hadap}, 0)
-                            dipesan[pabrik] = (dipesan[pabrik] or 0) + 1
-                            selesai = true
-                        end
-                    end
-                end
-                -- Radar: prioritas paling akhir. Menunggu rencana bangun beres (radar base paling lambat menit 6, radar
-                -- jauh menit 9), jeda 40 detik.
-                local nRadar = #sp.GetTeamUnitsByDefs(tim, radar)
-                local waktuRadar = not kurang or frame > (nRadar == 0 and 360 or 540) * Game.gameSpeed
-                if not selesai and not pulih and frame > 180 * Game.gameSpeed and waktuRadar
-                    and frame - radarTerakhir > 40 * Game.gameSpeed and mampu(radar, .5) then
-                    local x, y, z = cariRadar()
-                    if x then
-                        sp.GiveOrderToUnit(kerja, -radar, {x, y, z, hadap}, 0)
-                        dipesan[radar] = (dipesan[radar] or 0) + 1
-                        radarTerakhir = frame
-                        selesai = true
+                        if b.def then dicoba[b.def] = true end
+                        if selesai then break end
                     end
                 end
                 -- Nganggur: bantu pabrik kendaraan (gaya BAR; GUARD pada pabrik = assist produksi), dicek ulang 30 detik.
@@ -902,11 +750,11 @@ local function buatPengendali(tim, rencana)
         end
         if pulih or #sp.GetTeamUnitsByDefs(tim, tempur) >= tingkat.batasPasukan then return end
         local terlihat = musuhTerlihat()
-        -- Besi macet (pola tarikan vs pemasukan seperti CircuitAI): stok < 8% gudang dan tarikan > pemasukan. Saat
+        -- Besi macet (pola tarikan vs pemasukan seperti CircuitAI): stok < 160 dan tarikan > pemasukan. Saat
         -- macet, pabrik robot tidak memulai unit baru selama pabrik kendaraan sedang membangun, supaya aliran besi
         -- tidak terbagi ke robot murah dan kendaraan mahal (Heavy, Destroyer) tetap selesai.
-        local stok, gudang, tarikan, pemasukan = sp.GetTeamResources(tim, "metal")
-        local besiMacet = stok and stok < .08 * math.max(1, gudang) and tarikan > pemasukan
+        local stok, _, tarikan, pemasukan = sp.GetTeamResources(tim, "metal")
+        local besiMacet = stok and stok < 160 and tarikan > pemasukan
         local kendaraanJalan = false
         for _, f in ipairs(pabrikJadi) do
             if sp.GetUnitIsBuilding(f) or sp.GetFactoryCommandCount(f) > 0 then kendaraanJalan = true end
@@ -1020,11 +868,22 @@ local function buatPengendali(tim, rencana)
         -- Artileri pendukung radar (keputusan user 2026-11-26): satu artileri per radar jauh, berdiri ±70 elmo di
         -- belakang radar (Hold Position) dan menembak kontak radar. Dikeluarkan dari pembagian tugas pasukan.
         local adaDiPasukan, penjaga = {}, {}
-        for _, u in ipairs(pasukan) do adaDiPasukan[u] = true end
+        local jumlahArtileri, jumlahPenjaga = 0, 0
+        for _, u in ipairs(pasukan) do
+            adaDiPasukan[u] = true
+            if sp.GetUnitDefID(u) == artileri then jumlahArtileri = jumlahArtileri + 1 end
+        end
+        local batasJaga = jumlahArtileri
+        if garis and hancur and not militer and opsi.ai_regu ~= "0" and jumlahArtileri >= 2
+            and not (serangan and frame - serangan.frame < 12 * Game.gameSpeed) then
+            -- Sisakan satu meriam untuk garis depan saat markas tidak sedang diserang.
+            batasJaga = jumlahArtileri - 1
+        end
         for _, r in ipairs(radarJauh()) do
+            if jumlahPenjaga >= batasJaga then break end
             local a = jagaRadar[r]
             local baru = false
-            if not (a and adaDiPasukan[a]) then
+            if not (a and adaDiPasukan[a]) or penjaga[a] then
                 baru = true
                 a = nil
                 local rx, _, rz = sp.GetUnitPosition(r)
@@ -1040,6 +899,7 @@ local function buatPengendali(tim, rencana)
             end
             if a then
                 penjaga[a] = true
+                jumlahPenjaga = jumlahPenjaga + 1
                 local rx, _, rz = sp.GetUnitPosition(r)
                 local ax, az = arahMusuh(rx, rz)
                 local tx, tz = rx - ax * 70, rz - az * 70
@@ -1067,6 +927,7 @@ local function buatPengendali(tim, rencana)
         end
         if dekatMusuh then posJaga[dekatMusuh] = true end
         for m in pairs(posJaga) do
+            if jumlahPenjaga >= batasJaga then break end
             local a = jagaLadang[m]
             local baru = false
             if not (a and adaDiPasukan[a]) or penjaga[a] then
@@ -1084,6 +945,7 @@ local function buatPengendali(tim, rencana)
             end
             if a then
                 penjaga[a] = true
+                jumlahPenjaga = jumlahPenjaga + 1
                 local mx, _, mz = sp.GetUnitPosition(m)
                 local ax, az = arahMusuh(mx, mz)
                 local tx, tz = mx - ax * 70, mz - az * 70
@@ -1100,6 +962,24 @@ local function buatPengendali(tim, rencana)
             local sisa = {}
             for _, u in ipairs(pasukan) do if not penjaga[u] then sisa[#sisa + 1] = u end end
             pasukan = sisa
+        end
+
+        -- Deathmatch membagi unit siap pakai berdasarkan tugas. Unit yang masih keluar pabrik tetap diberi jalan.
+        if garis and hancur and opsi.ai_regu ~= "0" and not militer then
+            local siap = {}
+            for _, unit in ipairs(pasukan) do
+                local x, _, z = sp.GetUnitPosition(unit)
+                if dilepas[unit] or sudahKeluar(x, z, pabrikJadi, unit) then
+                    dilepas[unit] = true
+                    siap[#siap + 1] = unit
+                elseif sp.GetUnitCommandCount(unit) == 0 then
+                    sp.GiveOrderToUnit(unit, CMD.MOVE, {kx, sp.GetGroundHeight(kx, kz), kz}, 0)
+                end
+            end
+            local bela = serangan and frame - serangan.frame < 12 * Game.gameSpeed and serangan
+            garis.Perintah(siap, frame, otak.BelaBerbobot(bela, frame))
+            otak.hitungan = garis.laporan
+            return
         end
 
         -- Serbuan: satu titik milik musuh yang paling menguntungkan (terdekat dari markas sendiri, sedikit penjaga)
@@ -1382,7 +1262,7 @@ local function buatPengendali(tim, rencana)
 
     local function GameFrame(frame)
         if not aktif or frame == 0 or (frame + offset) % interval ~= 0 or sp.IsGameOver()
-            or sp.GetGameRulesParam("titik_pemenang") ~= -1 then return end
+            or sp.GetGameRulesParam("deathmatch_pemenang") ~= -1 then return end
         local pabrikJadi = unitJadi(pabrik)
         if opsi.ekonomi == "1" then
             local robotJadi = unitJadi(pabrikRobot)
@@ -1415,6 +1295,7 @@ end
 
 for _, nama in ipairs({"GameStart", "UnitFinished", "UnitDestroyed", "GameFrame"}) do
     gadget[nama] = function(_, ...)
+        if nama == "UnitDestroyed" then ekspansi.hapus(...) end
         for _, ai in ipairs(pengendali) do ai[nama](...) end
     end
 end

@@ -8,20 +8,16 @@ local pilihTempur = VFS.Include("LuaUI/pilih_tempur.lua")
 local awanBayang = VFS.Include("LuaUI/awan_bayang.lua")
 local baca = Spring.GetGameRulesParam
 local warnaTim = {
-    [-1] = {0.68, 0.72, 0.70},
     [0] = {0.40, 0.76, 1.00},
     [1] = {1.00, 0.52, 0.43},
 }
-local namaTim = {[-1] = "Neutral", [0] = "Blue", [1] = "Red"}
-local warnaRebutan = {1.00, 0.79, 0.42}
-local tinggiTiang = 45
 -- Kursor buatan sendiri ada di anims/ (tools/buat_kursor.py). Attack Move (Fight) dipetakan eksplisit ke
 -- cursorfight; kursor lain dimuat engine menurut nama file.
 if Spring.AssignMouseCursor then
     Spring.AssignMouseCursor("Fight", "cursorfight", true)
     Spring.AssignMouseCursor("Area attack", "cursorareaattack", true)
 end
--- Zona Command Core (daya + heal): lingkaran di tanah untuk Command Core sendiri dan sekutu.
+-- Lingkaran perawatan unit untuk Command Core sendiri dan sekutu.
 local defMarkas, radiusZona -- semua Command Core (Fraksi 1 dan 2)
 for id, ud in pairs(UnitDefs) do
     if (ud.customParams.dasar or ud.name) == "inti_komando" then
@@ -57,7 +53,6 @@ local function mulaiUlang()
     if opsi.kembali_menu == "1" then
         start = start:gsub("ekonomi=1;", "ekonomi=1;kembali_menu=1;")
     end
-    if opsi.mode == "hancur" then start = start:gsub("ekonomi=1;", "ekonomi=1;mode=hancur;") end
     for k, v in pairs(opsi) do
         if k:match("^fraksi_%d+$") then start = start:gsub("ekonomi=1;", "ekonomi=1;" .. k .. "=" .. v .. ";") end
     end
@@ -151,7 +146,7 @@ function KeyPress(key, _, ulang)
     end
     if not menuJeda or not shown then return false end
     if menuJeda.terbuka then return menuJeda.KeyPress(key, ulang) end
-    if key ~= esc or baca("titik_pemenang") ~= -1 then return false end
+    if key ~= esc or baca("deathmatch_pemenang") ~= -1 then return false end
     if not ulang then menuJeda.Buka(mulaiUlang, kembaliSkirmish) end
     return true
 end
@@ -176,47 +171,12 @@ function CommandNotify(cmd, params, options)
     return true
 end
 
-local function status(t)
-    local kunci = "titik_" .. t.nama
-    local pemilik = baca(kunci .. "_pemilik") or -1
-    local penantang = baca(kunci .. "_penantang") or -1
-    local progres = baca(kunci .. "_progres") or 0
-    if baca(kunci .. "_rebutan") == 1 then
-        return warnaRebutan, "Contested", 0
-    end
-    if penantang >= 0 then
-        return warnaTim[penantang], namaTim[penantang] .. " capturing", progres
-    end
-    return warnaTim[pemilik], namaTim[pemilik], pemilik >= 0 and 1 or 0
-end
-
 function DrawWorld()
     if not shown then return end
     awanBayang.DrawWorld()
     gl.DepthTest(true)
     gl.LineWidth(2)
     formasi.DrawWorld()
-    for _, t in ipairs(aturan.titik) do
-        local x, z = t.x, t.z
-        local y = Spring.GetGroundHeight(x, z)
-        local warna = status(t)
-
-        gl.Color(warna[1], warna[2], warna[3], 0.85)
-        gl.DrawGroundCircle(x, y + 3, z, aturan.radius, 64)
-        gl.DrawGroundCircle(x, y + 3, z, 12, 16)
-
-        gl.Color(0.82, 0.85, 0.82, 1)
-        gl.BeginEnd(GL.LINES, function()
-            gl.Vertex(x, y, z)
-            gl.Vertex(x, y + tinggiTiang, z)
-        end)
-        gl.Color(warna[1], warna[2], warna[3], 1)
-        gl.BeginEnd(GL.TRIANGLES, function()
-            gl.Vertex(x, y + tinggiTiang, z)
-            gl.Vertex(x + 23, y + tinggiTiang - 7, z)
-            gl.Vertex(x, y + tinggiTiang - 15, z)
-        end)
-    end
     if ekonomi then
         gl.Color(0.95, 0.72, 0.30, 0.95)
         for _, t in ipairs(ladang) do
@@ -243,17 +203,7 @@ end
 
 function DrawScreen(lebar, tinggi)
     if not shown then return end
-    for _, t in ipairs(aturan.titik) do
-        local y = Spring.GetGroundHeight(t.x, t.z) + tinggiTiang + 10
-        if Spring.IsSphereInView(t.x, y, t.z, 20) then
-            local xLayar, yLayar = Spring.WorldToScreenCoords(t.x, y, t.z)
-            local warna = status(t)
-            gl.Color(warna[1], warna[2], warna[3], 1)
-            gl.Text(t.nama, xLayar, yLayar, 18, "oc")
-        end
-    end
-
-    hud.Draw(lebar, tinggi, aturan, status, warnaTim)
+    hud.Draw(lebar, tinggi, ekonomi, warnaTim)
     if menuJeda and menuJeda.terbuka then menuJeda.Draw() end
     gl.Color(1, 1, 1, 1)
 end

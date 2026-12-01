@@ -33,9 +33,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1
 
 ### Build Windows x64
 
-Jalankan `python tools/build_windows.py` dari Windows untuk membuat `dist/windows/RTS-PC-v3-win-x64.exe`. Skrip mengambil game, menu, dan peta dari commit `HEAD`, lalu membundel Recoil sesuai versi dan checksum di commit tersebut. Compiler .NET Framework Windows membangun peluncurnya.
+Jalankan `python tools/build_windows.py` dari Windows untuk membuat `dist/windows/RTS-PC-v3-win-x64.exe` dari commit `HEAD`. Pakai `python tools/build_windows.py --workspace` untuk menyertakan perubahan game, menu, peta, dan konfigurasi rilis yang ada di workspace, termasuk berkas baru yang tidak diabaikan Git. Paket workspace memakai ID berdasarkan isi agar peluncur mengekstrak paket baru ketika isinya berubah. Lockfile sumber build menentukan versi dan checksum Recoil. Compiler .NET Framework Windows membangun peluncurnya.
 
-Klik dua kali executable untuk mengekstrak game ke `%LOCALAPPDATA%\RTS PC v3\<commit>` dan membuka menu skirmish offline. Untuk ekstraksi portabel, jalankan `RTS-PC-v3-win-x64.exe --extract "C:\Games\RTS PC v3"` lalu buka `RTS PC.exe` dari folder hasil ekstraksi. Informasi build dan sumber Recoil tersedia di `BUILD.txt`.
+Klik dua kali executable untuk mengekstrak game ke `%LOCALAPPDATA%\RTS PC v3\<id-paket>` dan membuka menu skirmish offline. Untuk ekstraksi portabel, jalankan `RTS-PC-v3-win-x64.exe --extract "C:\Games\RTS PC v3"` lalu buka `RTS PC.exe` dari folder hasil ekstraksi. Informasi build dan sumber Recoil tersedia di `BUILD.txt`.
 
 Paket baru memakai mode jendela dan VSync standar dari `config/windows-defaults.cfg`. Keduanya disetel lewat `springsettings.cfg` karena Recoil 2026.09.03 mengabaikan `--window` ketika fullscreen masih aktif di konfigurasi.
 
@@ -50,7 +50,7 @@ Pop-Location
 
 Instalasi memakai `isolated.txt` agar Recoil mencari konten dan menyimpan data pengembangan di folder lokalnya. Tempatkan paket game di `games/` dan peta di `maps/` di bawah folder engine. [Panduan Recoil](https://recoilengine.org/docs/guides/getting-started/first-steps-with-the-engine/)
 
-Paket game utama ada di [game/RTSPC.sdd](game/RTSPC.sdd). Launcher menyalin paket ini dan arsip peta ke instalasi lokal Recoil. Folder `uji/` menyimpan start script dan gambar uji. Start script Bukit mengaktifkan opsi `skenario=bukit` untuk memuat [konfigurasi Bukit](game/RTSPC.sdd/gamedata/skenario/bukit.lua), termasuk titik perebutan, ladang besi, posisi relatif unit awal, dan tapak yang dipakai lawan.
+Paket game utama ada di [game/RTSPC.sdd](game/RTSPC.sdd). Launcher menyalin paket ini dan arsip peta ke instalasi lokal Recoil. Folder `uji/` menyimpan start script dan gambar uji. Start script Bukit mengaktifkan opsi `skenario=bukit` untuk memuat [konfigurasi Bukit](game/RTSPC.sdd/gamedata/skenario/bukit.lua), termasuk ladang besi, posisi relatif unit awal, dan tapak yang dipakai lawan.
 
 ## Uji langsung
 
@@ -60,9 +60,9 @@ Saat pertandingan skirmish, tekan **Esc** untuk menjeda simulasi. Pilih **Resume
 
 Angka AI ada di `game/RTSPC.sdd/gamedata/profil_ai.lua`: Easy, Normal, dan Hard berbeda pada interval keputusan (4/2/1 detik), jumlah Engineer Bot (1/2/3), batas pasukan (20/36/50), ukuran gelombang (4/6/8), dan jumlah ekstraktor. Cara kerja AI dan hasil ujinya ada di `docs/tahapan.md`.
 
-Hard juga dapat menugaskan satu unit tambahan untuk memperkuat titik. Mode **Control Points** dimulai dari markas. Klik kiri untuk memilih unit atau seret kotak untuk memilih beberapa. Klik kanan untuk bergerak. Tekan **A**, lalu klik tank lawan atau tanah dalam jangkauan untuk menyerang. Gulir untuk zoom dan pakai tombol panah untuk menggeser kamera.
+Klik kiri untuk memilih unit atau seret kotak untuk memilih beberapa. Klik kanan untuk bergerak. Tekan **A**, lalu klik tank lawan atau tanah dalam jangkauan untuk menyerang. Gulir untuk zoom dan pakai tombol panah untuk menggeser kamera.
 
-**Mode pertandingan.** Menu skirmish punya dua tab: **Control Points** (kuasai titik A–D sampai skor target, atau hancurkan semua Command Core musuh) dan **Deathmatch** (tanpa titik dan skor; menang dengan menghancurkan semua Command Core musuh). Deathmatch memakai modoption `mode=hancur`. Panel atas menampilkan jumlah Command Core tersisa per kubu. Tingkat AI keempat, **Brutal**, membaca skor dan kekuatan, mengingat musuh yang menyerangnya, mundur untuk diperbaiki, dan belajar dari efektivitas unitnya. Semua tingkat AI belajar selama pertandingan (`LuaRules/ai/belajar_unit.lua`). AI menaikkan produksi unit yang paling banyak memberi kerusakan dibanding kerugiannya. Easy belajar paling lambat, Brutal paling cepat. Ledakan tidak melontarkan unit.
+**Deathmatch** adalah mode pertandingan. Hancurkan semua Command Core musuh untuk menang. Panel atas menampilkan jumlah Command Core tersisa per kubu. Tingkat AI keempat, **Expert**, membaca kekuatan pasukan, mengingat musuh yang menyerangnya, mundur untuk diperbaiki, dan belajar dari efektivitas unitnya. Semua tingkat AI belajar selama pertandingan (`LuaRules/ai/belajar_unit.lua`). AI menaikkan produksi unit yang paling banyak memberi kerusakan dibanding kerugiannya. Easy belajar paling lambat, Expert paling cepat. Ledakan tidak melontarkan unit.
 
 Menu berada di `menu/RTSPCMenu.sdd/`. Jalankan `python tools/buat_peta_skirmish.py` untuk membuat ulang pratinjau kedua peta dari relief. Font lokal Barlow Medium dan Barlow Condensed Bold karya Jeremy Tribby memakai [SIL Open Font License](menu/RTSPCMenu.sdd/LuaMenu/fonts/OFL.txt). [Sumber Barlow](https://github.com/google/fonts/tree/main/ofl/barlow) · [Sumber Barlow Condensed](https://github.com/google/fonts/tree/main/ofl/barlowcondensed)
 
@@ -163,11 +163,11 @@ Setiap loop 4 detik dibagi menjadi 16 potongan WAV dengan peralihan 100 ms. Untu
 
 `tools/impor_unit_fraksi1.py` membangun aset dari model Fraksi 1 asli, bangkai dan audio dari v2, serta memasukkan model Pabrik Robot. Node.js memakai dependensi konverter v2 untuk dekode meshopt. Jalankan `python tools/buat_potret_hud.py` sesudahnya untuk memperbarui potret. Statistik roster ada di `game/RTSPC.sdd/gamedata/fraksi1.lua`.
 
-Daftar aktif V2 berisi **8 unit dan 10 bangunan**. `tools/impor_bangunan_fraksi1.py` mengimpor model Gardu, Gudang, Radar, Tiang Relay, dan Menara Pertahanan, serta bangkai seluruh bangunan. Semua bangunan selain Inti Komando tersedia lewat **Build** pada Engineer Bot. Inti Komando ada di awal ronde dan memproduksi Engineer Bot. Daftar produksi kedua pabrik mengikuti V2.
+Daftar V2 menjadi sumber roster. `tools/impor_bangunan_fraksi1.py` mengimpor model Radar dan Menara Pertahanan serta bangkai bangunan aktif. Insinyur membangun lewat **Build**. Inti Komando ada di awal ronde dan memproduksi insinyur. Daftar produksi kedua pabrik mengikuti roster game.
 
-Tiang Relay memperluas jaringan dari Command Core. Substation memberi listrik lokal. Radar dan Defense Tower memerlukan sambungan ke jaringan daya, tetapi tidak memakai energi (sejak 2026-11-29), sedangkan Depot menambah simpanan 3.000 besi dan 500 energi. Ini port fungsi roster. Pabrik dan ekstraktor memakai aturan energi V3 yang sudah ada, dan AI memakai rencana pembangunan Bukit yang sama. Model pompa dan ekstraktor memakai pose statis.
+Radar dan Defense Tower aktif setelah selesai dibangun, termasuk di luar zona Command Core. Command Core memulihkan HP unit bergerak sekutu di dalam lingkarannya. Bangunan yang rusak hanya dapat diperbaiki insinyur. Besi dan energi tersimpan per tim sepanjang ronde tanpa bangunan penyimpanan. HUD menampilkan stok dan laju bersih. Model pompa dan ekstraktor memakai pose statis.
 
-Di Central Hill, uji roster memverifikasi kelima bangunan dapat dibangun, penambahan kapasitas Depot, putaran dan jangkauan deteksi Radar, tembakan Menara, putus sambung jaringan, dan bangkai 10 bangunan. Uji klik HUD memeriksa sembilan kartu Build, dan regresi produksi memverifikasi kedelapan unit keluar dari pabrik.
+Uji Central Hill memeriksa konstruksi, jangkauan Radar, tembakan Menara, dan keluaran unit dari pabrik. Hasil verifikasi setelah perubahan roster dicatat di [serah terima](docs/serah-terima.md#7-catatan-sesi-terbaru-di-atas).
 
 Model hidup memakai warna tim, roda/track berfase, dan bagian bidik terpisah sesuai model. Robot Roket memakai pose langkah dari Blender, sedangkan Robot Infanteri memakai langkah prosedural. Recoil memakai atlas warna tim/refleksi/emisi bawaannya, dengan tekstur hasil impor yang dipadatkan agar semua model dapat dimuat bersamaan.
 
@@ -175,9 +175,9 @@ Model hidup memakai warna tim, roda/track berfase, dan bagian bidik terpisah ses
 
 Fraksi 2 dimainkan dari menu skirmish lewat pilihan **FACTION**: **You** untuk kubu pemain beserta sekutu AI, dan **Enemy** untuk kubu lawan. Menu mengirim modoption `fraksi_<tim>=2`. **Play Again** di dalam game membawa pilihan yang sama. Modul identitas `gamedata/fraksi.lua` dipakai bersama oleh gadget, AI, dan HUD.
 
-Asetnya terdiri dari 16 model: 6 tank, Artileri, 2 robot, HQ, 2 pabrik, Menara, Depot, Relay, dan Substation. Lima belas model pertama lulus uji batch Recoil, 15 model hidup dan 15 bangkai (`tools/uji_batch_fraksi2.py`). Artileri menyusul 2026-11-28 dengan skrip `ekspor_artileri_f2.py` dan `siapkan_recoil_artileri_f2.py` di `blender-assets/fraksi-2/tank-artilery-f2-review/` (4.840 segitiga tersimpan dengan 8 fase track, 3.272 tampil, bangkai 996). Laras Artileri F2 dimodelkan pada elevasi 35,79° (`rig.netral`), dan skrip unit memutarnya relatif terhadap sudut itu. Model dipasang dengan `python tools/pasang_fraksi2.py`. Skrip ini juga menyalin rig dan pintu pabrik, menulis ukuran model, dan membuat potret kartu.
+Arsip batch awal terdiri dari 16 model: 6 tank, Artileri, 2 robot, HQ, 2 pabrik, Menara, Depot, Relay, dan Substation. Lima belas model pertama lulus uji batch Recoil, 15 model hidup dan 15 bangkai (`tools/uji_batch_fraksi2.py`). Artileri menyusul 2026-11-28 dengan skrip `ekspor_artileri_f2.py` dan `siapkan_recoil_artileri_f2.py` di `blender-assets/fraksi-2/tank-artilery-f2-review/` (4.840 segitiga tersimpan dengan 8 fase track, 3.272 tampil, bangkai 996). Laras Artileri F2 dimodelkan pada elevasi 35,79° (`rig.netral`), dan skrip unit memutarnya relatif terhadap sudut itu. Model dipasang dengan `python tools/pasang_fraksi2.py`. Skrip ini juga menyalin rig dan pintu pabrik, menulis ukuran model, dan membuat potret kartu.
 
-Tekstur dipakai dalam resolusi penuh (atlas 1024–2048²), jadi `TextureMemPoolSize = 1024` dipasang di config rilis. Dengan batas bawaan 512 MiB, Fraksi 1 dan Fraksi 2 tidak muat dimuat bersamaan.
+Atlas warna unit hidup memakai 2048². Config rilis memakai `TextureMemPoolSize = 1536` untuk memuat tekstur kedua fraksi. [Bake panel unit](docs/bake-panel-unit-2k.md)
 
 Unit Fraksi 2 dibuat di `gamedata/fraksi2.lua` dengan menyalin def padanannya di Fraksi 1. HP, biaya, kecepatan, dan senjatanya sama. Bedanya:
 
@@ -223,7 +223,7 @@ Jalankan `python tools/impor_lod.py` setelah impor model penuh untuk membangun u
 
 ## Lembah Sungai 1v1
 
-Pilih **River Valley** di menu skirmish atau buka `Uji Lembah Sungai 1v1.cmd` untuk langsung bermain melawan AI Normal. Peta berukuran 4.096 × 4.096 elmo atau 512 × 512 m. Tiap pihak mulai dengan Command Core, Engineer Bot, dan satu Medium Tank untuk mencoba jejak track dan menembak tanah. Ada empat titik perebutan dan 12 ladang besi. [Denah peta](maps/lembah-sungai-denah.png)
+Pilih **River Valley** di menu skirmish atau buka `Uji Lembah Sungai 1v1.cmd` untuk langsung bermain melawan AI Normal. Peta berukuran 4.096 × 4.096 elmo atau 512 × 512 m. Tiap pihak mulai dengan Command Core, Engineer Bot, dan satu Medium Tank untuk mencoba jejak track dan menembak tanah. Peta memiliki 12 ladang besi. [Denah peta](maps/lembah-sungai-denah.png)
 
 Ada dua penyeberangan dangkal yang bisa dilintasi unit darat. Typemap membatasi sungai yang dalam dan bukit curam. Sebaran cemara memakai empat model `fir_tree_*.s3o` dari `springcontent.sdz` dengan tabrakan bawaan Recoil. Rumput, detail tanah, material air, dan tekstur decal diambil dari `bitmaps.sdz` Recoil. Layout dan tinggi medannya dibuat prosedural untuk proyek ini.
 
@@ -231,15 +231,11 @@ Setelah menjalankan `setup.ps1`, jalankan `python tools/buat_lembah_sungai.py` u
 
 ## Verdant Ridge 4v4
 
-Pilih **Verdant Ridge** di Skirmish atau buka `Uji Punggung Hijau 4v4.cmd` untuk langsung bermain. Peta 1024 ? 768 m ini memiliki empat jalur perebutan, 40 ladang besi, dan 4.100 pinus. Setiap titik menghasilkan 1 poin per detik untuk kubu yang menguasainya. Target kemenangan 2.400. [Denah dan sumber peta](docs/peta-punggung-hijau.md)
-
-## Verdant Ridge 4v4
-
-Pilih **Verdant Ridge** di Skirmish atau buka `Uji Punggung Hijau 4v4.cmd`. Peta 1024 × 768 m dengan empat jalur utama, titik A–D di garis tengah, 40 ladang besi, pegunungan batu penghalang, dan dataran pasir kelabu di selatan. Rincian, sumber, dan cara build ulang ada di [docs/peta-punggung-hijau.md](docs/peta-punggung-hijau.md).
+Pilih **Verdant Ridge** di Skirmish atau buka `Uji Punggung Hijau 4v4.cmd`. Peta 1024 × 768 m dengan empat jalur utama, 40 ladang besi, 4.100 pinus, pegunungan batu penghalang, dan dataran pasir kelabu di selatan. [Denah, sumber, dan cara build ulang](docs/peta-punggung-hijau.md).
 
 ## Pine Crossing 4v4
 
-Pilih **Pine Crossing** di Skirmish. Peta 512 × 384 m ini memakai tiga penyeberangan dangkal, empat titik perebutan, 36 deposit besi, dan pohon bawaan Recoil. Satu pemain dan tujuh AI terbagi menjadi dua kubu. Skor dibagi per kubu dengan aturan yang sama seperti peta lain (1 poin per detik per titik, target 2.400).
+Pilih **Pine Crossing** di Skirmish. Peta 512 × 384 m ini memakai tiga penyeberangan dangkal, 36 deposit besi, dan pohon bawaan Recoil. Satu pemain dan tujuh AI terbagi menjadi dua kubu.
 
 Sumber Blender ada di `../blender-assets/peta/pine-crossing-4v4/pine-crossing-4v4.blend`. Medan memakai grid 1 m dan albedo prosedural orisinal 4096 × 3072. Untuk membuat ulang versi prosedural, jalankan `python tools/buat_pine_crossing.py prepare`, jalankan Blender dengan `-b --python tools/blender_pine_crossing.py -- <folder staging> <folder sumber>`, lalu jalankan `python tools/buat_pine_crossing.py compile`. Folder staging adalah `.cache/lintasan-pinus-4v4` dan folder sumber adalah folder peta Blender di atas.
 
@@ -304,7 +300,7 @@ Uji `radar` memeriksa tiga kondisi sasaran di Central Hill. Radar berlistrik mem
 
 | Uji | Hasil |
 | --- | --- |
-| Dua koridor, delapan jenis unit per sisi, dua waypoint dan satu Gudang di tiap sisi | 16/16 unit masuk radius 4 m dari tujuan. Kasus `koridor-stop` memeriksa pembatalan pendekatan akhir dengan Stop. |
+| Dua koridor, delapan jenis unit per sisi, dua waypoint dan penghalang di tiap sisi | 16/16 unit masuk radius 4 m dari tujuan. Kasus `koridor-stop` memeriksa pembatalan pendekatan akhir dengan Stop. |
 | Tiga produk Pabrik Kendaraan dan tiga produk Pabrik Robot | 6/6 keluar dari tapak dan mencapai rally di tiap orientasi. `rally` menguji pabrik menghadap timur dan `rally-barat` memakai posisi cermin. |
 | Medium Tank menembak tanah datar, kaki bukit, dan lereng miring | Ketiga kasus mencatat 6/6 benturan. Selisih mendatar terbesar 0,022 elmo. Perintah ke lereng curam dan arah puncak menahan tembakan. |
 | Artileri Ringan ke lereng pada 73,75 m dan sasaran dekat pada 20 m | Tiga benturan ke lereng tercatat dalam jendela uji. Artileri menahan tembakan pada 20 m. |

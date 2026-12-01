@@ -1,4 +1,4 @@
-"""Pasang 15 aset Fraksi 2 yang sudah lulus uji batch ke game aktif.
+"""Pasang aset Fraksi 2 yang sudah lulus uji batch ke game aktif.
 
 Sumber: `.cache/kandidat/fraksi-2/batch-recoil/` (enam tank) dan `batch-recoil/ekspor-recoil/` (sembilan aset
 yang diekspor dan diuji 2026-11-28). File diberi nama ulang menurut kunci unit (`<kunci>.glb`, `<kunci>-bangkai.glb`)
@@ -28,7 +28,7 @@ GAME = REPO / "game/RTSPC.sdd"
 # kunci unit -> folder paket relatif terhadap BATCH
 PAKET = {
     "pengintai_f2": "scout-tank",
-    "tank_ringan_f2": "tank-ringan",
+    "tank_ringan_f2": "../tank-ringan-v2",
     "medium_tank_f2": "medium-tank",
     "medium_tank_destroyer_f2": "medium-destroyer",
     "heavy_tank_f2": "heavy-tank",
@@ -39,9 +39,6 @@ PAKET = {
     "pabrik_kendaraan_f2": "ekspor-recoil/pabrik-kendaraan-f2",
     "pabrik_robot_f2": "ekspor-recoil/pabrik-robot-f2",
     "menara_pertahanan_f2": "ekspor-recoil/menara-pertahanan-f2",
-    "gudang_f2": "ekspor-recoil/gudang-f2",
-    "tiang_relay_f2": "ekspor-recoil/tiang-relay-f2",
-    "gardu_f2": "ekspor-recoil/gardu-f2",
     # Artileri F2: diekspor Claude 2026-11-28 (blender-assets/fraksi-2/tank-artilery-f2-review/ekspor_artileri_f2.py
     # lalu siapkan_recoil_artileri_f2.py), di luar batch.
     "artileri_ringan_f2": "../artileri",

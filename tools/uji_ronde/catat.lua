@@ -1,5 +1,5 @@
 -- Gadget pencatat uji ronde (tools/uji_ronde.py). Hanya dipasang di salinan uji, bukan bagian game.
--- Tiap 60 detik game: per tim jumlah unit tempur/bangunan/insinyur, stok dan pemasukan, skor, pemilik titik.
+-- Tiap 60 detik game: jumlah unit, stok, pemasukan, dan jumlah Command Core tersisa.
 -- Juga mencatat unit yang mati per tim, waktu pertempuran pertama, dan hasil akhir.
 function gadget:GetInfo()
     return {name = "Uji Ronde Catat", desc = "Logs match statistics for tools/uji_ronde.py", layer = 99, enabled = true}
@@ -9,7 +9,6 @@ if not gadgetHandler:IsSyncedCode() then return end
 local sp = Spring
 local opsi = sp.GetModOptions()
 local batasMenit = tonumber(opsi.uji_menit or "30")
-local aturan = VFS.Include("gamedata/skenario.lua")
 local mati, rusakPertama = {}, nil
 local tempur = {}
 for id, def in pairs(UnitDefs) do
@@ -54,14 +53,8 @@ local function ringkas(frame)
                 string.format("energi=%.0f+%.1f", e, eIn), table.concat(daftar, " "))
         end
     end
-    if aturan and aturan.titik then
-        local pemilik = {}
-        for _, t in ipairs(aturan.titik) do
-            pemilik[#pemilik + 1] = t.nama .. "=" .. tostring(sp.GetGameRulesParam("titik_" .. t.nama .. "_pemilik"))
-        end
-        log("SKOR", string.format("%.0f", detik), tostring(sp.GetGameRulesParam("titik_skor_0")),
-            tostring(sp.GetGameRulesParam("titik_skor_1")), table.concat(pemilik, " "))
-    end
+    log("SISA", string.format("%.0f", detik), tostring(sp.GetGameRulesParam("deathmatch_sisa_0")),
+        tostring(sp.GetGameRulesParam("deathmatch_sisa_1")))
 end
 
 local insinyur = UnitDefNames.robot_insinyur.id
@@ -80,7 +73,7 @@ end
 function gadget:GameFrame(frame)
     if frame > 0 and frame % 1800 == 0 then ringkas(frame) end
     if opsi.uji_lacak == "1" and frame > 0 and frame % 900 == 0 then lacakInsinyur(frame) end
-    local menang = sp.GetGameRulesParam("titik_pemenang")
+    local menang = sp.GetGameRulesParam("deathmatch_pemenang")
     local selesai = (menang and menang ~= -1) or sp.IsGameOver()
     if selesai or frame >= batasMenit * 1800 then
         ringkas(frame)

@@ -1,10 +1,10 @@
-"""Latih AI Brutal antarronde: mainkan ronde headless, catat gaya main mana yang menang per peta.
+"""Latih AI Expert antarronde: mainkan ronde headless, catat gaya main mana yang menang per peta.
 
 Pemakaian:
-    python tools/latih_ai.py <start-script> [--ronde 12] [--lawan normal|hard|brutal] [--jobs 3] [--menit 30]
+    python tools/latih_ai.py <start-script> [--ronde 12] [--lawan normal|hard|expert] [--jobs 3] [--menit 30]
 
-- Tiap ronde, tim Brutal mendapat gaya dari UCB1 atas statistik saat ini (rumus sama dengan
-  LuaRules/ai/otak_brutal.lua `pilihGaya`), dipaksa lewat modoption ai_gaya_<tim>. Sisi Brutal bergantian
+- Tiap ronde, tim Expert mendapat gaya dari UCB1 atas statistik saat ini (rumus sama dengan
+  LuaRules/ai/otak_brutal.lua `pilihGaya`), dipaksa lewat modoption ai_gaya_<tim>. Sisi Expert bergantian
   antar-ronde supaya keuntungan posisi awal tidak ikut terhitung.
 - Hasil ditulis ke game/RTSPC.sdd/gamedata/belajar_ai.lua per batch (`--jobs` ronde paralel), jadi batch berikutnya
   memakai statistik terbaru. Di game, AI membaca file ini saat ronde dimulai.
@@ -34,7 +34,7 @@ def baca():
 
 
 def tulis(peta):
-    baris = ["-- Statistik belajar antarronde AI Brutal (LuaRules/ai/otak_brutal.lua). Ditulis ulang oleh tools/latih_ai.py.",
+    baris = ["-- Statistik belajar antarronde AI Expert (LuaRules/ai/otak_brutal.lua). Ditulis ulang oleh tools/latih_ai.py.",
              "-- peta[<Game.mapName>][<gaya>] = {main = ronde dimainkan, menang = ronde dimenangkan}.",
              "return {", "    versi = 1,", "    peta = {"]
     for nama in sorted(peta):
@@ -73,9 +73,9 @@ def main():
         stat = peta.setdefault(nama_peta, {})
         tugas = []
         for k in range(min(a.jobs, a.ronde - nomor)):
-            sisi = (nomor + k) % 2  # ally Brutal
+            sisi = (nomor + k) % 2  # ally Expert
             gaya = pilih(stat)
-            opsi = [f"tingkat_ai_{t}={'brutal' if al == sisi else a.lawan}" for t, al in sekutu.items()]
+            opsi = [f"tingkat_ai_{t}={'expert' if al == sisi else a.lawan}" for t, al in sekutu.items()]
             opsi += [f"ai_gaya_{t}={gaya}" for t, al in sekutu.items() if al == sisi]
             tugas.append((nomor + k + 1, sisi, gaya, opsi))
         with ThreadPoolExecutor(max_workers=a.jobs) as pool:
@@ -85,7 +85,7 @@ def main():
             pemenang = int(akhir[-1][2].split("=")[1]) if akhir else None
             status = "tidak dihitung" if pemenang is None or pemenang < 0 or h["error"] else (
                 "MENANG" if pemenang == sisi else "kalah")
-            print(f"ronde {seed}: brutal sisi {sisi} gaya {gaya} vs {a.lawan}: {status}"
+            print(f"ronde {seed}: expert sisi {sisi} gaya {gaya} vs {a.lawan}: {status}"
                   + (f" ({akhir[-1][1]} s)" if akhir else ""))
             if status != "tidak dihitung":
                 s = stat.setdefault(gaya, {"main": 0, "menang": 0})

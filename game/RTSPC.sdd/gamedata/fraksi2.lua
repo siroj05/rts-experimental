@@ -15,8 +15,8 @@ local padanan = {
     medium_tank_destroyer_f2 = "medium_tank_destroyer", tank_insinyur_f2 = "robot_insinyur",
     robot_infanteri_f2 = "robot_infanteri", robot_roket_f2 = "robot_roket",
     inti_komando_f2 = "inti_komando", pabrik_kendaraan_f2 = "pabrik_kendaraan", pabrik_robot_f2 = "pabrik_robot",
-    menara_pertahanan_f2 = "menara_pertahanan", gudang_f2 = "gudang", tiang_relay_f2 = "tiang_relay",
-    gardu_f2 = "gardu", artileri_ringan_f2 = "artileri_ringan", heavy_tank_f2 = "heavy_tank",
+    menara_pertahanan_f2 = "menara_pertahanan",
+    artileri_ringan_f2 = "artileri_ringan", heavy_tank_f2 = "heavy_tank",
 }
 local versi = {}
 for kunci, dasar in pairs(padanan) do versi[dasar] = kunci end

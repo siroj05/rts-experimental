@@ -6,7 +6,7 @@ end
 if not gadgetHandler:IsSyncedCode() then return false end
 
 -- Bug user 2026-11-28: "selalu mengincar titik tertinggi bangunan". Bangunan tanpa collisionvolume memakai bola bawaan
--- Recoil yang jauh lebih besar dari modelnya (uji: Depot F2 tinggi 38 elmo, bola diameter 174; HQ F1 tinggi 66, bola
+-- Recoil yang jauh lebih besar dari modelnya (uji: HQ F1 tinggi 66 elmo, bola
 -- 189), jadi peluru meledak di udara di atas bangunan dan pasukan mengerubungi bangunan tanpa merusaknya.
 -- 🟡 Perbaikan: saat bangunan dibuat, volume diganti kotak seukuran batas model (90% lebar dan panjang, 100% tinggi),
 -- berpusat di tengah model. Unit bergerak tidak diubah (sudah punya kotak di def).

@@ -648,11 +648,10 @@ return {
 }
 '''
 
-SKENARIO = '''-- Limestone Valley 4v4 (dibuat tools/buat_lembah_kapur.py, seed @SEED@). Deathmatch dulu (keputusan user
--- 2026-11-26); titik A-C (dua arung + pulau) disiapkan untuk mode Control Points.
+SKENARIO = '''-- Limestone Valley 4v4 (dibuat tools/buat_lembah_kapur.py, seed @SEED@). Titik A–C dipakai sebagai referensi denah.
 local skenario = {
     startScript = "gamedata/skenario/kapur-start.txt",
-    radius = 88, detikRebut = 4, poinPerDetik = 1, targetSkor = 2400,
+    radius = 88,
     titik = {
 @TITIK@
     },

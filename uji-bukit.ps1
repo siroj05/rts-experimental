@@ -13,11 +13,19 @@ if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
 $settings = Join-Path $engine 'springsettings.cfg'
 $current = if (Test-Path -LiteralPath $settings -PathType Leaf) { [IO.File]::ReadAllText($settings) } else { '' }
 $defaults = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'config/windows-defaults.cfg')
+$poolDefault = $defaults | Where-Object { $_ -match '^\s*TextureMemPoolSize\s*=' }
+$poolMin = [int](($poolDefault -split '=', 2)[1].Trim())
+$pool = [regex]::Match($current, '(?m)^[ \t]*TextureMemPoolSize[ \t]*=[ \t]*(\d+)[ \t]*\r?$')
+$upgradePool = $pool.Success -and [int]$pool.Groups[1].Value -lt $poolMin
+if ($upgradePool) {
+    $value = $pool.Groups[1]
+    $current = $current.Remove($value.Index, $value.Length).Insert($value.Index, [string]$poolMin)
+}
 $missing = @($defaults | Where-Object {
     $key = ($_ -split '=', 2)[0].Trim()
     $current -notmatch "(?m)^\s*$([regex]::Escape($key))\s*="
 })
-if ($missing.Count) {
+if ($missing.Count -or $upgradePool) {
     $lines = @($current.TrimEnd()) + $missing
     [IO.File]::WriteAllLines($settings, ($lines | Where-Object { $_ -ne '' }))
 }

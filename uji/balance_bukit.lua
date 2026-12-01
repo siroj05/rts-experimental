@@ -201,7 +201,6 @@ local rencana = 1
 local jumlahKeluar, jumlahDibuat = 0, 0
 local penugasan = {}
 local pertama = {}
-local posisiLama = {}
 local habisBesi, habisEnergi = 0, 0
 local tertahanBesi, tertahanEnergi = 0, 0
 local pekerjaAwal
@@ -304,9 +303,8 @@ local function kirim()
                 local terbaik, nilai
                 for _, i in ipairs({1, 3, 2, 4}) do
                     local t = peta.titik[i]
-                    local musuh = sp.GetGameRulesParam("titik_" .. t.nama .. "_pemilik") == 1
                     local skor = -(hitung[i] or 0) * 65
-                        - math.sqrt((x - t.x)^2 + (z - t.z)^2) / 22 - (musuh and 15 or 0)
+                        - math.sqrt((x - t.x)^2 + (z - t.z)^2) / 22
                     if not nilai or skor > nilai then terbaik, nilai = i, skor end
                 end
                 tugas.titik = terbaik
@@ -327,17 +325,10 @@ function gadget:GameFrame(f)
     local m, e, masukM, masukE = stok(0)
     if m < 5 then habisBesi = habisBesi + 1 end
     if e < 10 then habisEnergi = habisEnergi + 1 end
-    for _, t in ipairs(peta.titik) do
-        local owner = sp.GetGameRulesParam("titik_" .. t.nama .. "_pemilik")
-        if owner ~= posisiLama[t.nama] then
-            posisiLama[t.nama] = owner
-            if owner >= 0 then log("POINT", t.nama, owner, f) end
-        end
-    end
-    local biru = sp.GetGameRulesParam("titik_skor_0")
-    local merah = sp.GetGameRulesParam("titik_skor_1")
+    local biru = sp.GetGameRulesParam("deathmatch_sisa_0")
+    local merah = sp.GetGameRulesParam("deathmatch_sisa_1")
     if f == 2700 or f == 3600 then log("CHECKPOINT", f, biru, merah, m, e, masukM, masukE) end
-    local hasil = sp.GetGameRulesParam("titik_pemenang")
+    local hasil = sp.GetGameRulesParam("deathmatch_pemenang")
     if hasil ~= -1 or f >= 9000 then
         log("RESULT", hasil, f, biru, merah, jumlahDibuat, jumlahKeluar,
             habisBesi, habisEnergi, tertahanBesi, tertahanEnergi, masukM, masukE)

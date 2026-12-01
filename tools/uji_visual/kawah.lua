@@ -11,7 +11,7 @@ local UJI = {
     {"robot_roket", 2450, 2300, 180},
     {"artileri_ringan", 1450, 2300, 420},
 }
-local BANGUNAN = {{"pabrik_kendaraan", SX + 260, SZ + 40}, {"gudang", SX + 260, SZ - 170},
+local BANGUNAN = {{"pabrik_kendaraan", SX + 260, SZ + 40}, {"pompa_minyak", SX + 260, SZ - 170},
     {"radar", SX - 10, SZ + 230}, {"ekstraktor_besi", SX + 140, SZ + 240}, {"pompa_minyak", SX + 230, SZ + 240}}
 
 SHOTS = {

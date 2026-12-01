@@ -11,7 +11,7 @@ from impor_unit_fraksi1 import Pieces, saat_mesh
 
 
 BANGUNAN = V2 / "Bangunan"
-BARU = ("gardu", "gudang", "radar", "tiang_relay", "menara_pertahanan")
+BARU = ("radar", "menara_pertahanan")
 SEMUA = ("inti_komando", "pompa_minyak", "pabrik_kendaraan", "pabrik_robot", "ekstraktor_besi", *BARU)
 
 

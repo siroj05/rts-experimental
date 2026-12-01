@@ -11,6 +11,8 @@ local bajaAtlas = "bitmaps/fx/benturan-baja.png"
 if gadgetHandler:IsSyncedCode() then
     local tanahAda = VFS.FileExists(tanahAtlas)
     local bajaAda = VFS.FileExists(bajaAtlas)
+    local artileriAda = VFS.FileExists("bitmaps/fx/artileri-tanah-debu.png")
+        and VFS.FileExists("bitmaps/fx/artileri-tanah-pasir.bin")
     function gadget:Initialize()
         for id, def in pairs(WeaponDefs) do
             local params = def.customParams
@@ -27,6 +29,11 @@ if gadgetHandler:IsSyncedCode() then
         end
         local tanah = sp.GetGroundHeight(x, z)
         if tanah >= 0 and math.abs(y - tanah) <= 1.5 then
+            if artileriAda and params.fx_jejak == "artileri" then
+                SendToUnsynced(aksi, "artileri", x, tanah, z, proyektil or -1, sp.GetGameFrame(),
+                    tonumber(params.skala_benturan) or 1, 0, 0)
+                return true
+            end
             if tanahAda and params.efek_benturan_tanah == "1" then
                 SendToUnsynced(aksi, "tanah", x, tanah, z, proyektil, sp.GetGameFrame(),
                     tonumber(params.skala_benturan) or 1, 0, 0)
@@ -51,6 +58,7 @@ if gadgetHandler:IsSyncedCode() then
 end
 
 local ledakan = {}
+local artileri = VFS.Include("LuaRules/Configs/efek_artileri_tanah.lua")
 local skenario = sp.GetModOptions().skenario
 local pakaiBekasBawaan = skenario == "sungai" or skenario == "pinus" or skenario == "hijau"
 local benturanTersembunyi = {}
@@ -113,6 +121,10 @@ local sisi = {
 
 local function mulai(_, namaProfil, x, y, z, proyektil, frame, ukuran, vx, vz)
     if not visible(x, y, z) then return end
+    if namaProfil == "artileri" then
+        if artileri.Add(x, y, z, frame) then return end
+        namaProfil = "tanah"
+    end
     local p = profil[namaProfil]
     local seed = (math.abs(proyektil) + frame * 131) % 2147483646 + 1
     local function acak(a, b)
@@ -142,6 +154,7 @@ local function mulai(_, namaProfil, x, y, z, proyektil, frame, ukuran, vx, vz)
 end
 
 function gadget:Initialize()
+    artileri.Initialize()
     gadgetHandler:AddSyncAction(aksi, mulai)
     gadgetHandler:AddSyncAction(audio, suaraBenturan)
 end
@@ -149,6 +162,7 @@ end
 function gadget:Shutdown()
     gadgetHandler:RemoveSyncAction(aksi)
     gadgetHandler:RemoveSyncAction(audio)
+    artileri.Shutdown()
 end
 
 local function gambarSerpih(terlihat)
@@ -183,6 +197,7 @@ local function gambarSerpih(terlihat)
 end
 
 function gadget:DrawWorld()
+    artileri.Draw()
     if #ledakan == 0 then return end
     local frame = sp.GetGameFrame() + (sp.GetFrameTimeOffset() or 0)
     local cx, cy, cz = sp.GetCameraPosition()

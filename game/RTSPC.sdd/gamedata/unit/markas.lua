@@ -7,9 +7,9 @@ local bangunan = {
         builder = true, workerTime = 30, buildOptions = {"robot_insinyur"},
         canMove = true, speed = 0, -- Recoil MOVE mengatur rally; bangunannya tetap statis.
         yardMap = ("o"):rep(81), -- Robot dibuat di depan pintu HQ, di luar tapak.
-        sightDistance = 400, metalStorage = 2000, energyStorage = 3200,
+        sightDistance = 400,
         metalMake = 1, energyMake = 15, levelGround = false,
-        -- Zona Command Core: jangkauan daya (daya_fraksi1.lua) dan heal unit sekutu (markas_rawat.lua).
+        -- Zona Command Core untuk perawatan unit sekutu (markas_rawat.lua).
         customParams = {radius_zona = "368", rawat_persen = "2", rawat_min = "5"},
     },
     robot_insinyur = {
@@ -21,7 +21,7 @@ local bangunan = {
         sightDistance = 240,
         builder = true, workerTime = 30, buildDistance = 80,
         buildOptions = {"pabrik_kendaraan", "pabrik_robot", "ekstraktor_besi", "pompa_minyak",
-            "tiang_relay", "gardu", "gudang", "radar", "menara_pertahanan"},
+            "radar", "menara_pertahanan"},
     },
     pabrik_kendaraan = {
         name = "Vehicle Factory", description = "Produces vehicles and artillery",
@@ -62,11 +62,8 @@ local bangunan = {
 }
 
 local pelengkap = {
-    {"tiang_relay", "Relay Mast", "Extends power from the Command Core", 250, 15, 37, 3, 4, 20},
-    {"gardu", "Substation", "Powers nearby buildings", 600, 60, 150, 8, 4, 20},
-    {"gudang", "Depot", "Stores 3,000 iron and 500 energy", 1500, 100, 225, 12, 8, 25},
-    {"radar", "Radar", "Reveals enemy radar contacts while powered", 600, 60, 375, 12, 4, 40},
-    {"menara_pertahanan", "Defense Tower", "Fires HE bursts at ground targets while powered", 2000, 200, 600, 22, 4, 100},
+    {"radar", "Radar", "Reveals enemy radar contacts", 600, 60, 375, 12, 4, 40},
+    {"menara_pertahanan", "Defense Tower", "Fires HE bursts at ground targets", 2000, 200, 600, 22, 4, 100},
 }
 
 for _, d in ipairs(pelengkap) do
@@ -81,15 +78,11 @@ for _, d in ipairs(pelengkap) do
     }
 end
 
-bangunan.gudang.metalStorage = 3000
-bangunan.gudang.energyStorage = 500
 bangunan.radar.script = "radar.lua"
--- Recoil hanya memproses sensor radar pada unit aktif. Jangkauan tetap diatur jaringan daya.
+bangunan.radar.radarDistance = 800 * 8
 bangunan.radar.activateWhenBuilt = true
 bangunan.menara_pertahanan.script = "menara_pertahanan.lua"
 bangunan.menara_pertahanan.canAttack = true
 bangunan.menara_pertahanan.weapons = {{name = "rts_meriam_menara", onlyTargetCategory = "DARAT"}}
--- The lattice mast reserves its full footprint while keeping the outer paths open.
-bangunan.tiang_relay.yardMap = "h" .. ("bbbbbbbb"):rep(2) .. ("bboooobb"):rep(4) .. ("bbbbbbbb"):rep(2)
 
 return bangunan

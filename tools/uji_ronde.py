@@ -8,7 +8,7 @@ Pemakaian:
   supaya AI skenario mengambil alih). Tanpa ini tim 0 diam.
 - Hasil per run: .cache/uji-ronde/<nama>-<seed>/uji.log dan ringkasan di layar; semua run: hasil.json.
 Baris log: `RONDE, TIM, detik, tim, tempur=, bangunan=, insinyur=, mati=, besi=stok+pemasukan, energi=..., jenis`
-dan `RONDE, SKOR, detik, skor0, skor1, pemilik titik`, `RONDE, KONTAK, detik`, `RONDE, HASIL, detik, pemenang=`.
+dan `RONDE, SISA, detik, markas0, markas1`, `RONDE, KONTAK, detik`, `RONDE, HASIL, detik, pemenang=`.
 """
 import argparse
 import json
@@ -94,7 +94,7 @@ def ringkas(hasil):
     for e in hasil["error"]:
         print("   ERROR", e)
     for r in hasil["baris"]:
-        if r[0] in ("SKOR", "HASIL", "KONTAK") or (r[0] == "TIM" and int(r[1]) % 240 == 0):
+        if r[0] in ("SISA", "HASIL", "KONTAK") or (r[0] == "TIM" and int(r[1]) % 240 == 0):
             print("  ", ", ".join(r))
 
 

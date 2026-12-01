@@ -21,14 +21,9 @@ for _, entry in ipairs(maps) do
     local width = chartHeight * entry.size / entry.depth
     entry.plot = {x = 68 + (690 - width) / 2, y = 126, w = width, h = chartHeight}
 end
-local levels = {"easy", "normal", "hard", "brutal"}
+local levels = {"easy", "normal", "hard", "expert"}
 local setting = "RTSPCSkirmishDifficulty"
 local mapSetting = "RTSPCSkirmishMap"
--- Mode pertandingan (✅ user 2026-11-25): Control Points atau Deathmatch (modoption mode=hancur).
-local modeSetting = "RTSPCSkirmishMode"
-local modes = {{key = "titik", name = "Control Points"}, {key = "hancur", name = "Deathmatch"}}
-local modeTabs = {{x = 819, y = 500, w = 160, h = 30}, {x = 985, y = 500, w = 160, h = 30}}
-local selectedMode = 1
 -- Fraksi (✅ user 2026-11-28: integrasi Fraksi 2): satu pilihan untuk kubu pemain (pemain + sekutu AI) dan satu
 -- untuk kubu lawan. Disalurkan sebagai modoption fraksi_<tim>=2.
 local factionSetting = {you = "RTSPCSkirmishFaction", ai = "RTSPCSkirmishEnemyFaction"}
@@ -105,10 +100,6 @@ local function title(message, x, y, size, color, align)
     printText(display, message, x, y, size, color, align)
 end
 
-local function scoreText(value)
-    return (tostring(value):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", ""))
-end
-
 local function viewport()
     local w, h = sp.GetViewGeometry()
     local s = math.min(w / 1280, h / 720)
@@ -153,22 +144,6 @@ local function terrain(entry)
         local x, y = coord(entry, deposit[1], deposit[2])
         diamond(x, y, 3.5, mine)
     end
-    -- Deathmatch: titik tidak dipakai, jadi tidak digambar.
-    local deathmatch = modes[selectedMode].key == "hancur"
-    for _, point in ipairs(deathmatch and {} or map.titik) do
-        local x, y = coord(entry, point.x, point.z)
-        local r = map.radius * plot.w / entry.size
-        gl.Color({ink[1], ink[2], ink[3], 0.60})
-        gl.BeginEnd(GL.LINE_LOOP, function()
-            for i = 0, 35 do
-                local a = i * math.pi / 18
-                gl.Vertex(x + r * math.cos(a), y + r * math.sin(a))
-            end
-        end)
-        rect(x - 10, y - 11, 20, 22, ink)
-        title(point.nama, x, y - 6, 17, bone, "c")
-    end
-
     for team = 0, #map.awal - 1 do
         local startPos = entry.mapinfo.teams[team].startPos
         local x, y = coord(entry, startPos.x, startPos.z)
@@ -198,11 +173,6 @@ local function terrain(entry)
     letter((entry.size / 32) .. " m", 78 + scale, 109, 11, ink)
     diamond(563, 109, 3.5, mine)
     letter("Iron", 574, 104, 14, ink)
-    if not deathmatch then
-        rect(631, 102, 13, 14, ink)
-        title("A", 637.5, 104, 12, bone, "c")
-        letter("Control point", 653, 104, 14, ink)
-    end
 end
 
 local function startMatch()
@@ -249,10 +219,8 @@ function ActivateMenu()
     mapFocus = nil
     sp.SetWMCaption("RTS PC | Skirmish")
     local previous = sp.GetConfigString(setting, "normal")
+    if previous == "brutal" then previous = "expert" end
     for i, key in ipairs(levels) do if key == previous then selected = i end end
-    local lastMode = sp.GetConfigString(modeSetting, "titik")
-    selectedMode = 1
-    for i, m in ipairs(modes) do if m.key == lastMode then selectedMode = i end end
     for side, key in pairs(factionSetting) do
         faction[side] = sp.GetConfigInt(key, 1) == 2 and 2 or 1
     end
@@ -275,7 +243,7 @@ function Update()
     if not onMenu or not pending then return end
     local key = levels[selected]
     local entry = maps[selectedMap]
-    local extra = modes[selectedMode].key == "hancur" and "mode=hancur;" or ""
+    local extra = ""
     -- Tim sekubu dengan TEAM0 (pemain) memakai fraksi "you", sisanya fraksi "ai".
     local allyOf = {}
     for team, body in entry.start:gmatch("%[TEAM(%d+)%]%s*{([^}]*)}") do
@@ -288,7 +256,6 @@ function Update()
     assert(found == 1, "Skirmish start script is missing its economy setting")
     sp.SetConfigString(setting, key)
     sp.SetConfigString(mapSetting, entry.key)
-    sp.SetConfigString(modeSetting, modes[selectedMode].key)
     for side, k in pairs(factionSetting) do sp.SetConfigInt(k, faction[side]) end
     onMenu, pending = false, false
     sp.Reload(script)
@@ -315,23 +282,10 @@ function DrawScreen()
     terrain(entry)
     title(entry.name:upper(), 818, 541, 63, bone)
     local sisi = #entry.scenario.awal / 2
-    for i, r in ipairs(modeTabs) do
-        local current, hover = i == selectedMode, inside(mx, my, r)
-        local fill = current and {0.25, 0.24, 0.18, 1} or hover and {0.16, 0.18, 0.14, 1}
-        if fill then rect(r.x, r.y, r.w, r.h, fill) end
-        rect(r.x, r.y, r.w, 1, current and orange or line)
-        letter(modes[i].name, r.x + r.w * .5, r.y + 9, 16, current and bone or subdued, "c")
-    end
+    title("DEATHMATCH", 821, 507, 23, bone)
     letter(("%d vs %d"):format(sisi, sisi), 1230, 509, 18, subdued, "r")
     rect(819, 493, 413, 1, line)
-    if modes[selectedMode].key == "hancur" then
-        letter("Destroy every enemy Command Core.", 821, 469, 19, bone)
-        letter("No control points, no score limit.", 821, 446, 19, subdued)
-    else
-        letter(("Reach %s points or destroy"):format(scoreText(entry.scenario.targetSkor)),
-            821, 469, 19, bone)
-        letter(sisi > 1 and "all enemy Command Cores." or "the enemy Command Core.", 821, 446, 19, bone)
-    end
+    letter("Destroy every enemy Command Core.", 821, 463, 19, bone)
     letter("AI DIFFICULTY", 821, 423, 14, subdued)
     for i, r in ipairs(rows) do
         local profile = profiles[levels[i]]
@@ -381,7 +335,6 @@ local function actionAt(x, y)
         return "dismiss-map"
     end
     for i, r in ipairs(rows) do if inside(x, y, r) then return i end end
-    for i, r in ipairs(modeTabs) do if inside(x, y, r) then return "mode" .. i end end
     for side, tabs in pairs(factionTabs) do
         for i, r in ipairs(tabs) do if inside(x, y, r) then return "faction-" .. side .. i end end
     end
@@ -409,7 +362,6 @@ function MouseRelease(x, y, button)
     elseif action == "start" then startMatch()
     elseif action == "exit" then sp.Quit()
     elseif type(action) == "number" then selected = action
-    elseif action:sub(1, 4) == "mode" then selectedMode = tonumber(action:sub(5))
     elseif action:sub(1, 8) == "faction-" then
         local side, i = action:match("faction%-(%a+)(%d)")
         faction[side] = tonumber(i)

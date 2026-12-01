@@ -4,7 +4,7 @@ Pemakaian:
     python tools/uji_menu.py <nama-run> [--lua "<kode Lua per langkah>" ...] [--lebar 1280 --tinggi 720]
 
 - Tiap `--lua` adalah satu langkah: kodenya dijalankan di dalam chunk LuaMenu/main.lua (bisa mengubah variabel lokal
-  menu seperti `selectedMode`, `selectedMap`, `selected`), lalu 40 frame kemudian screenshot diambil. Tanpa `--lua`
+  menu seperti `selectedMap` dan `selected`), lalu 40 frame kemudian screenshot diambil. Tanpa `--lua`
   hanya satu screenshot keadaan awal.
 - Hasil: .cache/uji-menu/<nama-run>/shot-NN.png dan uji.log.
 """

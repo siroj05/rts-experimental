@@ -15,15 +15,15 @@ Game adalah paket Lua `game/RTSPC.sdd` (Recoil memuatnya sebagai game `RTSPC.sdd
 - `gamedata/`
   - `defs.lua` menggabungkan `unit/markas.lua`, `unit/medium_tank.lua`, dan `fraksi1.lua` (statistik 8 unit + bangunan, dikonversi dari angka V2).
   - `senjata/`, `explosions.lua`, `lontar.lua` (balistik, jarak minimum artileri).
-  - `profil_ai.lua`: tingkat AI Easy/Normal/Hard (interval keputusan, batas pasukan).
-  - `skenario.lua` memilih skenario dari modoption `skenario` + nama peta. `skenario/<nama>.lua` berisi titik perebutan (`titik`), ladang besi (`ladang`), posisi awal (`awal`), rencana bangun AI (`lawan`), skor (`poinPerDetik`, `targetSkor`), dan `<nama>-start.txt`.
+  - `profil_ai.lua` memuat Easy, Normal, Hard, dan Expert beserta interval keputusan dan batas pasukan. `brutal` adalah alias bagi start script lama.
+  - `skenario.lua` memilih skenario dari modoption `skenario` + nama peta dan menetapkan Deathmatch. `skenario/<nama>.lua` berisi ladang besi (`ladang`), posisi awal (`awal`), dan rencana bangun AI (`lawan`). Koordinat titik lama dipakai untuk denah dan waypoint fixture.
   - `rig_*`, `pintu_pabrik*.lua`, `mesin_kendaraan.lua`: data animasi dan suara.
 - `LuaRules/Gadgets/` (synced kecuali efek):
-  - `mulai_skenario.lua` memunculkan unit awal; `perebutan_titik.lua` skor titik; `lawan_skenario.lua` AI skenario (seluruh logika ada di dalam `buatPengendali()`).
-  - `ladang_besi.lua` satu ekstraktor per ladang; `daya_fraksi1.lua` jaringan listrik radar/menara.
+  - `mulai_skenario.lua` memunculkan unit awal. `deathmatch.lua` menghitung Command Core tersisa dan menetapkan pemenang. `lawan_skenario.lua` menjalankan AI skenario melalui `buatPengendali()`.
+  - `ladang_besi.lua` membatasi satu ekstraktor per ladang. `markas_rawat.lua` mengatur zona perawatan HQ.
   - `lintasan_meriam.lua` koreksi gravitasi meriam dan busur artileri; `tujuan_tank_ringan.lua` perbaikan tujuan Move.
   - Efek: `efek_tempur_v2.lua` (moncong, jejak, ledakan, asap bangkai), `efek_benturan_tanah.lua` (flipbook benturan); `lod_unit.lua` model ringan berdasar jarak; `suara_mesin_kendaraan.lua`.
-- `LuaUI/`: `main.lua` (kamera awal, skor, akhir pertandingan), `hud.lua` (panel seleksi, perintah, kartu bangun, sumber daya, minimap), `menu_jeda.lua` (Esc).
+- `LuaUI/`: `main.lua` (kamera awal, kontrol pertandingan), `hud.lua` (Deathmatch, hasil, seleksi, perintah, produksi, sumber daya, minimap), `menu_jeda.lua` (Esc).
 - `scripts/`: skrip animasi unit (turret, laras, roda, pintu pabrik).
 - `menu/RTSPCMenu.sdd/LuaMenu/main.lua`: menu skirmish (pilih peta dan tingkat AI).
 - `tools/`: impor model/LOD/suara dari V2, pembuat peta (PyMapConv, Blender), `build_windows.py`, uji headless (`uji_balance.py`, `uji_kontrol.py`), dan uji visual grafis (`uji_visual.py`).
@@ -35,7 +35,7 @@ Game adalah paket Lua `game/RTSPC.sdd` (Recoil memuatnya sebagai game `RTSPC.sdd
 - **Uji visual** (grafis, screenshot + fps): `python tools/uji_visual.py <start-script> <nama> [--hook tools/uji_visual/<hook>.lua] [--spectator] [--opsi k=v]`. Hasil di `.cache/uji-visual/<nama>/shot-NN-*.png`. Hook bawaan `umum.lua` (10 menit, kamera ke pertempuran terpanas); `bentrok.lua` (pasukan campuran dipaksa bentrok di Central Hill, pakai `uji/bukit-1v1.txt --opsi lawanuji=0`).
 - **Uji ronde AI vs AI** (headless, statistik tiap menit): `python tools/uji_ronde.py <start-script> --nama x --semua-ai --seed 1 2 3 [--menit 25] [--opsi uji_lacak=1]`. `uji_lacak=1` mencatat posisi dan perintah insinyur tiap 30 dtk.
 - Uji balance lama (Biru skrip): `python tools/uji_balance.py --seed 1 2 3`. Uji kontrol: `python tools/uji_kontrol.py [--case ...]`.
-- Paket Windows: `python tools/build_windows.py` (mengambil isi dari commit `HEAD`).
+- Paket Windows: `python tools/build_windows.py` mengambil isi dari commit `HEAD`. Tambahkan `--workspace` untuk membundel runtime yang sedang aktif di workspace, termasuk berkas baru yang tidak diabaikan Git.
 - Graph kode: `/graphify . --update` (lihat `graphify-out/GRAPH_REPORT.md`).
 
 ## 4. Jebakan yang sudah ditemui
@@ -64,6 +64,123 @@ Lihat `docs/tahapan.md`.
 **Sebelum berhenti (termasuk saat limit hampir habis):** tulis catatan di bagian 7 (paling atas): tanggal, agen, selesai, setengah jalan (file mana, langkah berikut persisnya), hasil uji, yang menunggu keputusan user. Commit hanya kalau user minta, dan hanya file milikmu.
 
 ## 7. Catatan sesi (terbaru di atas)
+### 2026-12-01, Codex — AI membangun Iron Converter
+
+- Insinyur kedua fraksi mendapat tugas membangun Iron Converter setelah pilihan pembangkit, ekspansi ekstraktor, dan kebutuhan pabrik. Pemilih tapak memakai pencarian lahan markas yang sudah ada, termasuk pemeriksaan rute dan ruang keluar pabrik. Satu tim bisa punya maksimum dua pesanan atau konstruksi konverter yang belum selesai.
+- Recoil memakai kapasitas teknis 1 miliar, sehingga keputusan konverter memakai acuan 2.600 energi. Ambang 88% berarti stok harus di atas 2.288. Ambang besi 80% dari `stokPabrik` untuk Easy/Normal dan 99% untuk Hard/Expert (990 pada Expert). AI juga memeriksa stok dan laju bersih selama 30 detik untuk menutup biaya proyek konverter dan operasinya.
+- Konverter AI memakai energi di atas 1.950 dan bisa menghasilkan besi secara parsial. Konverter pemain memakai cadangan 200 yang tercantum di unit. Rasio 30 energi per besi. [Acuan keputusan BARbarian](https://github.com/rlcevg/CircuitAI/blob/e3bebd34e312cebb91cb9fccceba7f9d6aaa9c41/src/circuit/module/EconomyManager.cpp#L970-L1120) · [Acuan operasi konverter BAR](https://github.com/beyond-all-reason/Beyond-All-Reason/blob/master/luarules/gadgets/game_energy_conversion.lua#L219-L298)
+- Uji terkontrol Central Hill lulus untuk prioritas, ambang bangun, batas dua proyek, cadangan AI/pemain, konversi parsial, dan aktif kembali. Log di `.cache/ai-konverter-20261201/cadangan-bukit-5/uji.log`.
+- Uji grafis Limestone Valley 4v4 dengan delapan Expert (seed 4, setelan 20×) mencapai frame 54.000 atau 30:00 simulasi dalam 6:22 waktu nyata. Semua AI memesan konverter. Tujuh AI menyelesaikan total 37 konverter (14 F1, 23 F2) dan menghasilkan sekitar 25.483 besi kotor. Pesanan pertama 5:04 dan selesai 6:39. Batas dua proyek per tim terjaga pada 45 perintah. Tim 2 memesan satu konverter menjelang batas uji dan belum menyelesaikannya. Delapan HQ masih berdiri, 389 unit tempur aktif, dan 188 unit tempur tercatat gugur. Sampel akhir menunjukkan stok besi 0–4 per tim. Log tidak mencatat error Lua dan masih memuat peringatan audio stereo menara 3D. Log, JSON, dan tangkapan menjelang 30:00 ada di `.cache/ai-konverter-20261201/expert-kapur-4/`.
+
+### 2026-12-01, Codex — Iron Converter Fraksi 1
+
+- Model hidup dan bangkai masuk game. Engineer Bot F1 punya opsi Iron Converter di menu Build. F1 memakai setelan biaya, cadangan, dan rasio konversi yang sama dengan F2. Kedua varian berbagi definisi, gadget ekonomi, dan skrip indikator.
+- Uji Central Hill menjalankan konstruksi dan transaksi kedua fraksi, mengecek empat fase indikator, berhenti karena cadangan energi, mulai ulang, Power Off/On, serta bangkai yang dapat direklamasi. Tiga warna tim pada F1 diperiksa melalui render Recoil. Aturan prioritas bangun AI belum ditambahkan. [Bukti dan angka pemasangan](konverter-besi-fraksi-1.md#integrasi-recoil).
+
+### 2026-11-30, Codex — Iron Converter Fraksi 2
+
+- Model hidup dan bangkai masuk game. Engineer Tank F2 bisa membangun Iron Converter pada tapak 6 × 6 m. Setelan awal 30 energi menjadi 1 besi per detik dengan cadangan 200 energi. Tombol Power mengendalikan operasi. AI belum punya aturan khusus untuk membangunnya.
+- Uji Central Hill lulus untuk perintah bangun, arus sumber daya, cadangan dan mulai ulang, Power Off/On, empat tahap indikator, tiga warna tim, serta bangkai. [Setelan, sumber, dan bukti uji](konverter-besi-fraksi-2.md#integrasi-recoil).
+
+### 2026-11-30, Codex — artileri pengepungan, jalur serbu, dan regu raid
+
+- AI Deathmatch bawaan (`garis_depan.lua`, `pengepungan.lua`) menilai hingga lima pendekatan ke HQ lewat QTPFS. Skor memakai panjang jalan, panas ancaman, dan paparan terhadap jangkauan menara yang diketahui. Jika pendekatan terpilih tertutup, regu menahan posisi di titik aman dan menilai ulang tiap 5 detik atau segera setelah menara penghalang hancur. Pemilihan HQ ditinjau tiap 8 detik dengan bonus kecil untuk menjaga komitmen. Sesudah 60 detik tanpa dukungan yang sesuai atau 150 detik total menunggu, regu pulih dan dapat memilih sasaran lain.
+- Artileri bebas mendapat tugas menembaki menara yang diketahui dan terdeteksi kontak sekutu. Menara penghalang jalur mendapat bobot tertinggi. Posisi tembak berada di luar jangkauan balasan, tetap dalam jangkauan artileri, dan diberi sela minimal 80 elmo. Dari dalam zona tembak, artileri boleh mundur sepanjang jalur yang menjauh dari pertahanan. Penjagaan radar dan tambang tetap ada. Batas tugas penjaga menyisakan satu artileri untuk garis depan jika tersedia minimal dua dan markas tidak sedang diserang. [Acuan peran artileri BARbarian](https://github.com/rlcevg/CircuitAI/blob/barbarian/src/circuit/task/fighter/ArtilleryTask.cpp#L143)
+- Raid membentuk kelompok 2–3 unit saat kuota dan unit cepat mencukupi, memakai kekuatan gabungan saat menilai sasaran dan batas laju untuk bergerak bersama. Bangunan dalam konstruksi, insinyur dan ekstraktor tetap jadi sasaran utama di area lemah. [Acuan RaidTask BARbarian](https://github.com/rlcevg/CircuitAI/blob/barbarian/src/circuit/task/fighter/RaidTask.cpp#L227)
+- Uji terkontrol Recoil Central Hill memakai satu menara dengan HP penuh dan pengamatan sekutu dari posisi aman. Artileri menembak dari 912 elmo (jangkauan menara 800 elmo) dan menjatuhkan menara dengan 27 hit pada 0:58,2. Tank masuk area menara pada 1:41 dan mencatat hit HQ pada 1:41,3. Uji skor terpisah dalam fixture mengonfirmasi satu HQ yang awalnya kalah prioritas dipilih lagi setelah menaranya jatuh. Bukti `.cache/ai-bar-20261130/kepung-fixture-bukit-24/uji.log`.
+- Uji grafis Limestone Valley 4v4 (12.288 × 12.288 elmo, seed 4, delapan Expert) mencapai 30:00 dengan setelan 20× dalam 6:28 waktu nyata tanpa error Lua. Kontak pertama 3:25. Di akhir uji ada 326 unit tempur aktif, 192 unit tercatat hancur, dan semua HQ tetap berdiri (4–4). Telemetri mencatat 9 serbuan yang memenuhi syarat kumpul, 11 percobaan kumpul batal, 11 pergantian sasaran HQ, 2.401 pembaruan perintah raid berkelompok, dan satu penugasan artileri. Perintah raid mencakup penghitungan ulang regu yang sama. Pembukaan jalur tertutup terverifikasi di fixture Central Hill. Ronde 4v4 ini belum mencatat pembukaan jalur tertutup. Peringatan audio menara stereo masih muncul. Bukti dan screenshot `.cache/ai-bar-20261130/kepung-expert-final-kapur-4/`.
+
+### 2026-11-30, Codex — formasi tembak dan kesiapan serbu per AI
+
+- `formasi_tembak.lua` menyusun busur berdasarkan jangkauan senjata, ukuran unit, dan medan. Artileri mendapat slot di luar jarak minimumnya. `garis_depan.lua` mengarahkan MOVE ke slot dan menetapkan sasaran senjata secara terpisah. Penyusunan dipakai untuk sasaran yang terlihat dan memiliki slot layak. Gerakan regu memakai rute berbobot ancaman, batas laju anggota paling lambat, dan kumpul ulang saat melebar ke samping atau putus sepanjang arah serang. [Acuan posisi tembak BARbarian](https://github.com/rlcevg/CircuitAI/blob/barbarian/src/circuit/task/fighter/SquadTask.cpp#L390)
+- Masing-masing AI menyusun regu dan jadwal serbu sendiri menggunakan kontak LOS/radar sekutu. Serbuan HQ memakai titik kumpul dekat gugus pasukan tim. Minimal empat unit dan 70% anggota harus tiba sebelum serbu. Setelah 60 detik tanpa memenuhi syarat, rencana dibatalkan dan AI kembali ke tugas regu biasa. [Acuan informasi sekutu BARbarian](https://github.com/rlcevg/CircuitAI/blob/barbarian/src/circuit/unit/ally/AllyTeam.cpp#L80)
+- Uji Recoil Central Hill mengonfirmasi dua Tank Ringan mendapat slot terpisah dan Artileri mendapat slot di luar jarak minimum. Sasaran menerima 19 hit Tank Ringan, 15 hit Medium Tank, serta 5 hit Artileri. Satu Tank Ringan tetap di lereng dekat slot dan tidak mencatat hit pada sampel. Bukti `.cache/ai-bar-20261130/bar-formasi-fixture-bukit-9/uji.log`.
+- Uji grafis Limestone Valley 4v4 (12.288 × 12.288 elmo, seed 4, Easy sampai Expert di tiap kubu) mencapai frame 54.000 atau 30:00 tanpa error Lua. Setelan percepatan 20×, waktu nyata 7:17, dan kontak pertama 3:31. Pada batas uji, 271 unit tempur masih aktif, 360 unit tercatat hancur, dan kedelapan Command Core masih berdiri. Kedelapan AI meluncurkan masing-masing satu serbuan dengan minimal empat unit dan 70% anggota hadir. Sebanyak 30 percobaan dibatalkan karena regu belum siap. Sampel kumulatif mencatat 1.368 pilihan jalur memutar, 320 perintah kumpul ulang, serta 486 penyusunan formasi tembak dengan 1.115 alokasi slot. Angka mencakup penghitungan ulang regu yang sama. Log masih mencatat peringatan audio stereo `menara_tembak.ogg` di keluaran 3D. Bukti, ringkasan, dan tangkapan layar ada di `.cache/ai-bar-20261130/bar-formasi-rilis-kapur-4/`.
+
+### 2026-11-30, Codex — rute, kumpul ulang, dan laju regu AI
+
+- `LuaRules/ai/gerak_regu.lua` membandingkan rute yang bisa dilewati di QTPFS berdasarkan panjang perjalanan dan ancaman dari ingatan AI. Berlaku untuk regu utama, serbuan markas, dan gerakan raid. AI membandingkan jalur langsung dengan hingga empat belokan. Jalur memutar dipilih jika skornya setidaknya 10% lebih baik atau jalur langsung gagal. Anggaran 12 permintaan per keputusan per tim dan rute bisa dipakai ulang hingga sembilan detik.
+- Regu serang yang terpisah lebih dari 420 elmo di arah sasaran berkumpul di posisi anggota belakang yang aman, dengan batas 12 detik sebelum melanjutkan. Unit cepat dibatasi mengikuti anggota paling lambat selama berada dalam regu. Batas dilepas saat keluar dari regu. [Acuan rute serang BARbarian](https://github.com/rlcevg/CircuitAI/blob/barbarian/src/circuit/task/fighter/AttackTask.cpp#L198) · [Acuan kumpul ulang](https://github.com/rlcevg/CircuitAI/blob/barbarian/src/circuit/task/fighter/SquadTask.cpp#L234)
+- Uji terkontrol di Recoil Central Hill mengonfirmasi pemilihan jalur samping ketika jalur langsung melewati area ancaman, tank terdepan kembali ke titik kumpul, regu lanjut setelah rapat, dan batas tank ringan berubah dari 48 ke 32 elmo/detik selama satu regu dengan Heavy Tank. Kecepatan awal pulih setelah keluar dari regu. Bukti `.cache/ai-bar-20261130/gerak-fixture-bukit-5/uji.log`.
+- Uji grafis Limestone Valley 4v4 (12.288 × 12.288 elmo, seed 4, dua fraksi dengan Easy, Normal, Hard, Expert di setiap kubu) mencapai frame 54.000 atau 30:00 tanpa error Lua. Setelan kecepatan 20×, waktu nyata 6:32, kontak pertama 3:31, 330 unit tempur aktif, 325 hancur, dan kedelapan Command Core masih berdiri pada batas uji. Sampel terakhir mencatat 6.673 evaluasi rute, 1.328 pilihan belokan, dan 321 kejadian kumpul ulang. Angka mencakup penghitungan ulang regu yang sama. Bukti `.cache/ai-bar-20261130/regu-rilis-kapur-4/`. Log juga mencatat peringatan audio menara stereo di keluaran 3D.
+
+### 2026-11-30, Codex — regenerasi HQ khusus unit bergerak
+
+- `markas_rawat.lua` memulihkan HP unit bergerak sekutu yang sudah jadi. Bangunan, termasuk Command Core, dipulihkan lewat perintah Repair insinyur.
+- Uji Recoil Central Hill lintas fraksi lulus. Tank naik dari 960 ke 1.056 HP dalam empat detik. Menara dan HQ bertahan di 1.600 dan 9.600 HP tanpa perintah perbaikan. Setelah Engineer Bot dan Engineer Tank menjalankan Repair, keduanya kembali penuh pada 2.000 dan 12.000 HP. Bukti `.cache/ai-bar-20261130/hq-rawat-bukit-10/uji.log`.
+
+### 2026-11-30, Codex — hapus Depot dan tata konstruksi AI
+
+- Depot dan bangkainya keluar dari roster, menu Build, AI, dan daftar impor aktif kedua fraksi. Aset Blender dan model arsip tetap ada. Recoil memakai kapasitas internal 1 miliar per sumber daya per tim. Stok pembukaan tetap 800 besi dan 2.600 energi. HUD menampilkan stok dan laju bersih. Ambang AI untuk pabrik tambahan dan kemacetan besi memakai angka stok langsung.
+- `LuaRules/ai/rencana_bangun.lua` memilih prioritas pekerjaan dari pemasukan, stok, proyek yang sedang jalan, tahapan pembukaan, ancaman, dan kebutuhan ekspansi. Setelah pompa pembukaan, kebutuhan energi menentukan penambahan pompa. `LuaRules/ai/tapak_bangun.lua` memeriksa tapak, rute insinyur, pesanan bangun sekutu, dan ruang keluar pabrik.
+- Pompa mengisi petak berbaris di sisi markas. Jarak pusat ke pusat 16 m dalam satu baris dan 18 m antarbaris. Kalau satu area terhalang, AI mencoba sisi lain dan lahan umum. Pabrik menguji hingga empat orientasi dan melindungi area hingga 20 m di depan tapaknya. [Acuan ekonomi BARbarian](https://github.com/rlcevg/CircuitAI/blob/barbarian/src/circuit/module/EconomyManager.cpp#L1283) · [Acuan tapak pabrik](https://github.com/rlcevg/CircuitAI/blob/barbarian/src/circuit/task/builder/FactoryTask.cpp#L72)
+- Audit gameplay dan metadata lima peta bawaan menemukan nol referensi aktif ke Depot. Central Hill 1v1 lintas fraksi Hard–Expert dan Verdant Ridge 4v4 dengan empat tingkat AI per kubu mencapai 25:00 tanpa error pada uji Recoil grafis. Bukti `.cache/ai-bar-20261130/depot-normal-bukit-9/hasil.json` dan `.cache/ai-bar-20261130/depot-grafis-hijau-4/hasil.json`.
+- Uji terkontrol di Central Hill mengonfirmasi Depot dan bangkainya absen, kedua insinyur punya enam opsi bangun, dan stok bisa naik melewati batas lama. Kedua AI membuat satu baris penuh berisi empat pompa. Pada 5:00, masing-masing 24 dan 26 unit produksi tercatat bergerak lebih dari 180 elmo dari pabrik asal. Bukti `.cache/ai-bar-20261130/depot-fixture-bukit-12/uji.log` dan `barisan-pompa.png` di folder yang sama.
+- Fixture koridor memakai Radar sebagai penghalang. Seluruh 50 unit sampai di zona tujuan pada kedua setelan QTPFS. Bukti `.cache/uji-visual/pathfinding-20261130-165019-koridor-{bar,bawaan}-50/uji.log`.
+
+### 2026-11-30, Codex — ringkasan instruksi user untuk AI dan jaringan daya
+
+1. Bandingkan AI Beyond All Reason (BAR) dengan AI v3. Ganti nama tingkat Brutal menjadi Expert dan setel perilaku tiap tingkat dengan BAR sebagai acuan.
+2. Terapkan pola serangan ala BAR dalam Deathmatch dengan unit yang sudah ada. Pisahkan pengintaian, raid, cadangan, dan regu serang.
+3. Terapkan pola ekspansi mineral ala BAR. Uji pertandingan dalam mode dipercepat sampai menit 25.
+4. Selidiki apakah kewajiban Gardu di luar lingkaran HQ menghambat AI. Setelah pembahasan, hapus sistem Gardu dan Relay untuk kedua fraksi, lalu cek ulang di Recoil bahwa jaringan lama benar-benar hilang.
+
+Hasil implementasi dan bukti pengujian ada di catatan sesi di bawah. Penghapusan jaringan daya telah diuji di Recoil. Paket `.exe` belum dibangun ulang.
+
+### 2026-11-30, Codex — jaringan daya Gardu dan Relay dihapus
+
+- Gardu dan Relay keluar dari UnitDefs, bangkai, dan opsi bangun kedua fraksi. Gadget jaringan serta status daya dicabut dari game. Radar aktif dan berputar saat selesai dibangun dengan jangkauan 800 m. Menara bisa menembak di luar HQ. Lingkaran HQ menunjukkan area perawatan sekutu.
+- AI membangun menara penjaga langsung di dekat tambang jauh. Pengecekan kebutuhan Gardu, perintah perbaikan daya, dan batas lokasi radar berdasarkan posisi Gardu dihapus. Uji radar dan fixture koridor memakai roster aktif. Model lama masih tersedia sebagai arsip aset.
+- Audit Lua gameplay dan metadata lima peta bawaan tidak menemukan referensi aktif ke jaringan lama. Uji Recoil mengonfirmasi Gardu dan Relay serta bangkainya absen dari kedua roster. Kedua insinyur berhasil membangun Radar dan Menara di luar HQ. Radar aktif di 800 m dan berputar, kedua Menara menembak sasaran, dan perawatan di zona HQ masih memulihkan HP. Bukti `.cache/ai-bar-20261130/bebas-fixture-hijau-55/uji.log`.
+- Deathmatch Central Hill 1v1 lintas fraksi dan Verdant Ridge 4v4 mencapai 25:00 dalam uji Recoil dipercepat tanpa error. Bukti `.cache/ai-bar-20261130/bebas-final-lintas-bukit-9/hasil.json` dan `.cache/ai-bar-20261130/bebas-final-hijau-4/hasil.json`.
+- Uji koridor dengan Radar sebagai penghalang baru mencapai zona tujuan untuk 50 dari 50 unit pada kedua konfigurasi. Bukti `.cache/uji-visual/pathfinding-20261130-144854-koridor-{bar,bawaan}-50/uji.log`.
+
+### 2026-11-30, Codex — ekspansi besi ala BAR
+
+- `LuaRules/ai/ekspansi_besi.lua` memberi bobot pada spot dan kelompok spot terdekat dari insinyur. Tapak harus bisa dibangun, dan jalur QTPFS diperiksa sampai mendekati spot. Area berancaman sedang butuh unit tempur sekutu di dekatnya. Area serta jalur dengan ancaman tinggi dilewati. Pesanan yang belum masuk konstruksi dibatalkan saat ancaman di spot naik. Pembangunan yang sedang berlangsung tetap berjalan.
+- Pesanan dibagi antar-AI sekubu. Pagu `porsiLadang` menghitung ekstraktor sekutu, proyek yang sudah mulai, dan pesanan menuju lokasi. Hard dan Expert tidak memakai pagu. Ekspansi menunggu saat stok energi tipis dan arusnya negatif. Bangunan ekstraktor berjenjang seperti di BAR belum tersedia pada roster v3. [Referensi pemilihan spot BARbarIAn](https://github.com/rlcevg/CircuitAI/blob/barbarian/src/circuit/module/EconomyManager.cpp#L1049) · [Pencarian kelompok spot](https://github.com/rlcevg/CircuitAI/blob/barbarian/src/circuit/resource/MetalManager.cpp#L374)
+- Uji terkontrol di Recoil memeriksa pemilihan spot dari posisi insinyur, pesanan sekutu, batas Easy dan Normal, serta pembatalan sebelum konstruksi saat ancaman naik. Bukti `.cache/ai-bar-20261130/fixture-mineral-hijau-31/uji.log`.
+- Verdant Ridge 4v4 seed 4 mencapai frame 45.000 (25:00) tanpa error. Setelan percepatan Recoil 20×, waktu nyata sekitar 4:11. Kedua kubu memakai susunan Easy, Normal, Hard, Expert. Tercatat 77 pesanan ekstraktor dan 11 pembatalan karena ancaman. Ekstraktor aktif pada 25:00 per tim adalah `{1, 8, 4, 3}` melawan `{2, 3, 5, 7}` dengan 143 unit tempur total. Pertandingan belum menghasilkan pemenang dalam durasi uji. Bukti `.cache/ai-bar-20261130/mineral-final-hijau-4/hasil.json`.
+- Central Hill 1v1 juga mencapai 25:00 tanpa error atau pemenang. Easy–Normal seed 22 berakhir dengan 3–4 ekstraktor aktif (puncak 3–5) dalam 4:59 nyata. Hard Fraksi 1–Expert Fraksi 2 seed 9 berakhir 5–2 (puncak 5–3) dalam 5:28 nyata. Normal tidak mencapai pagu 80% di pertandingan ini, sehingga batasnya diverifikasi lewat uji terkontrol. Bukti di `.cache/ai-bar-20261130/{mineral-kuota-bukit-22,mineral-final-lintas-bukit-9}/hasil.json`.
+
+### 2026-11-30, Codex — tugas regu Deathmatch ala BAR
+
+- Jalur Deathmatch bawaan membagi pengintai dari raid dan regu utama. Pengintai bergerak ke ladang yang belum terlihat dan menghindari ancaman. Expert bisa memberikan tugas raid kepada pengintai setelah 30 detik mengintai jika belum ada unit cepat pengganti. Raider mundur saat ancaman setempat terlalu besar.
+- Regu utama berkumpul dekat markas dengan sedikitnya dua unit yang sudah tiba dan dipromosikan berdasarkan biaya unit × sisa HP. Cadangan merespons ancaman dekat markas. Regu aktif menyimpan keanggotaan, menerima bala bantuan, dan bergabung dengan regu terdekat di area aman. Sasaran tempur yang terlihat didahulukan jika ancamannya bisa dihadapi. Artileri beroperasi dari belakang dan hanya mendapat serangan langsung jika target berada di antara jarak minimum dan maksimum.
+- `ai_regu=0` memakai alur garis depan lama untuk pembanding. `ai_militer=1` tetap memilih percobaan militer terpisah. Referensi konsep di [CircuitAI](https://github.com/rlcevg/CircuitAI/tree/barbarian/src/circuit/task/fighter).
+- Uji Recoil Verdant Ridge 4v4 (seed 4, 8 menit) mencatat regu utama berangkat untuk kedelapan tim dan satu penggabungan sebelum batas waktu. Expert mengintai pada 1:03–1:05 lalu melepas raid pada 1:33–1:35. Easy pertama kali raid pada 6:03–6:12. Kontak pertama 2:19, dibanding 2:22 sebelum perubahan. Central Hill 1v1 lintas fraksi (seed 9, 12 menit) mencatat regu berangkat dari kedua tim, satu penggabungan, dan kontak pertama 5:48, dibanding 8:24 sebelum perubahan. Keduanya selesai tanpa error dan tanpa pemenang pada batas waktu.
+- Uji posisi terkontrol mengonfirmasi dua regu yang semula terpisah bergabung. Pada sampel artileri, `ATTACK` dipakai di jarak efektif, `FIGHT` dipakai untuk mengambil jarak ketika terlalu dekat, dan titik bertahan artileri tetap berjarak minimal 30 m dari posisi ancaman. Log di `.cache/ai-bar-20261130/{formasi-rilis-hijau-4,formasi-rilis-lintas-bukit-9,fixture-bukit-43}/uji.log`.
+
+### 2026-11-30, Codex — perilaku AI Deathmatch ala BAR
+
+- Menyetel jeda ekstraktor, waktu mulai ekspansi keluar wilayah, penambahan insinyur dan pabrik, bobot respons produksi, serta batas raid per tingkat. Raid memakai pengintai, tank ringan, dan infanteri. Expert membuka dengan satu pengintai bila produksi mulai sebelum 2:30, lalu kembali ke pemilihan biasa. Deteksi menara untuk produksi mencakup kedua fraksi. Batas unit tim tetap 1.000, dan tidak ada bonus sumber daya.
+- Implementasi di `gamedata/profil_ai.lua`, `LuaRules/Gadgets/lawan_skenario.lua`, dan `LuaRules/ai/garis_depan.lua`. Jalur uji militer alternatif `ai_militer=1` berada di luar penyetelan raid ini.
+- Uji A/B Recoil Verdant Ridge 4v4, seed 4, 8 menit simulasi, dua tim per tingkat. Waktu perintah raid pertama dicatat per tim. Pemeriksaan 129 sampel lolos untuk waktu buka, batas jumlah, dan minimal separuh pasukan tetap di regu utama. Menara Fraksi 2 terdeteksi oleh produksi AI Fraksi 1 dalam uji lintas fraksi Central Hill 1v1.
+
+| Tingkat | Raid pertama sebelumnya | Raid pertama sesudah |
+|---|---|---|
+| Easy | 1:19–1:20 | 6:03–6:12 |
+| Normal | 1:13–6:22 | 6:15–6:22 |
+| Hard | 1:24–1:31 | 5:45–6:18 |
+| Expert | 1:47–3:24 | 2:14–5:30 |
+
+- Tiga uji Central Hill 1v1 selama 12 menit simulasi (Easy–Normal dan dua Expert–Hard, salah satunya lintas fraksi) selesai tanpa error. Semua uji berhenti pada batas waktu tanpa pemenang. Waktu raid adalah waktu perintah pertama, termasuk bergerak untuk mengintai target. Data uji belum menentukan urutan kekuatan antar tingkat. Bukti di `.cache/ai-bar-20261130/`. Menu diperiksa pada 1280 × 720 di `.cache/uji-menu/ai-bar-20261130/shot-00.png`.
+
+### 2026-11-30, Codex — nama tingkat AI Expert
+
+- Tingkat keempat di menu Skirmish bernama Expert. Menu menyimpan dan mengirim `tingkat_ai=expert`. Pilihan lama `brutal` dipulihkan sebagai Expert, dan start script lama tetap memilih profil yang sama. `tools/latih_ai.py` memakai kunci baru. Parameter dan logika AI tetap sama.
+- Uji grafis Recoil mengonfirmasi pilihan lama tampil sebagai Expert dan Start Match membentuk start script baru. Kedua kunci juga memilih Expert pada dua tim di uji Central Hill selama 60 detik simulasi. Tangkapan `.cache/uji-menu/expert-20261130-132049/shot-01.png`, log `.cache/uji-ronde/expert-rename-20261130-1/uji-grafis.log`.
+
+### 2026-11-30, Codex — paket Windows dari workspace aktif
+
+- Paket dari commit `9d72264` memuat formasi, tetapi masih memakai atlas lama dan belum memuat berkas baru Deathmatch serta efek tanah artileri. Build ulang dengan `python tools/build_windows.py --workspace` memuat game, menu, peta, dan konfigurasi runtime terbaru tanpa perubahan pada indeks Git. Peluncur memakai ID berdasarkan isi snapshot untuk memilih folder ekstraksi.
+- `dist/windows/RTS-PC-v3-win-x64.exe` berukuran 273.180.350 byte, ID `06b418c219d5`. Audit SHA-256 mencocokkan 599 berkas yang dibundel dengan workspace. CRC, ekstraksi launcher, tampilan menu Deathmatch, QTPFS, dan 11 uji input grafis lulus. Uji efek benturan dari kedua fraksi dan meriam kontrol juga lulus. Bukti di `.cache/uji-build/06b418c219d5-130617/`.
+
+### 2026-11-30, Codex — paket Windows formasi otomatis
+
+- Commit `9d72264` memuat kontrol gerak, QTPFS dan setelan benturan. `python tools/build_windows.py` menghasilkan `dist/windows/RTS-PC-v3-win-x64.exe` (251.733.300 byte). Perubahan lokal dari pekerjaan lain masih di ruang kerja.
+- CRC paket dan ekstraksi launcher lulus. Menu termuat dan Recoil dari paket mengonfirmasi QTPFS serta meloloskan 11 input kontrol. Bukti di `.cache/uji-build/9d722644f91b-120710/`.
+
 ### 2026-11-30, Codex — formasi otomatis pada klik kanan
 
 - Atas permintaan user, klik kanan ke tanah pada tampilan medan memberi slot terpisah bagi grup. Kisi diorientasikan menurut arah ke tujuan, dengan jarak berdasarkan tapak unit terbesar. Kisi mengisi area tersambung di sekitar klik dan memeriksa medan serta hambatan di bagian yang terlihat tim. Jika ruang yang dapat dipakai tidak cukup, sisa unit memakai tujuan klik asli dan QTPFS mencari jalurnya. Shift mengantrekan formasi. Klik satu unit, rally, Ctrl, Alt, serta drag tetap memakai alur masing-masing.
@@ -114,12 +231,463 @@ Lihat `docs/tahapan.md`.
 - `python tools/uji_formasi_bar.py` mengirim input Windows ke salinan Central Hill. Sembilan input lulus, dengan batas kecepatan 40 elmo/detik pada Ctrl dan 40–48 pada Alt. Keenam tank berada dalam 30 elmo dari slot kurva setelah 3,30 detik. Dua tangkapan Recoil dan log ada di `.cache/uji-visual/formasi-bar-20261130-110036/`.
 - Uji pabrik dan rally lulus di Recoil grafis. Uji koridor lama berhenti pada frame 474 karena fungsi pengukur jaraknya menerima nilai `nil`; kesalahan yang sama muncul pada frame yang sama saat modul formasi dimatikan. Log pembanding ada di `.cache/uji-visual/regresi-formasi-20261130-110447/`.
 
+### 2026-11-30, Codex — benturan tanah artileri 2× masuk Recoil
+
+- Versi yang disetujui user dipasang untuk benturan tanah artileri. Atlas debu dibuat dari Blender, 1.860 butir pasir dan 320 gumpalan memakai mesh instans, kilat kontak 0,125 detik.
+- Uji visual Central Hill dengan tembakan asli dari kedua fraksi dan satu meriam kontrol selesai, 12 tangkapan dan tanpa galat Lua/shader. Cara mengulang dan lokasi hasil ada di [Demo benturan tanah](demo-hit-tanah.md#pemasangan-ke-recoil).
+
+### 2026-11-29, Codex — bake panel 2K untuk 17 bangunan
+
+- Detail panel dan aus tepi telah dipasang pada 17 atlas bangunan aktif, mencakup kedua fraksi dan tiga model yang dipakai bersama. UV sumber, rig dan berkas material emisi/pantulan cocok dengan checksum sebelum pemasangan. Normal relief serta height 16-bit disimpan sebagai kandidat.
+- Dua lembar perbandingan dari Recoil Central Hill, resep bake, manifest checksum, dan cadangan tersedia di [Bake panel bangunan 2K](bake-panel-bangunan-2k.md).
+
+### 2026-11-29, Codex — demo patroli untuk bake panel 2K
+
+- Uji Recoil menggerakkan 18 dari 18 unit, memverifikasi LOD Robot Insinyur F1 pada zoom jauh, dan menyimpan empat tangkapan. Demo interaktif berjalan di salinan game dengan kamera bebas setelah tur. [Demo dan log](bake-panel-unit-2k.md#demo-patroli).
+
+### 2026-11-29, Codex — bake panel 2K dipasang ke 18 unit
+
+- Keputusan user memakai 2K dan fokus pada detail panel. Dipasang sembilan model hidup per fraksi. Albedo 2K memuat celah dan aus, dan normal/height detail 2K diarsipkan.
+- Robot Insinyur F1 mendapat pulau UV terpisah untuk dua muka atap. Bentuk, pivot, dan jumlah segitiga cocok. Pool tekstur rilis dinaikkan ke 1536 MiB setelah 1024 MiB gagal pada pemuatan roster lengkap.
+- [Perbandingan 36 screenshot, skrip, dan cadangan](bake-panel-unit-2k.md). Kontrol visual saja sesuai arahan user.
+
+### 2026-11-29, Codex — kandidat Tank Ringan F2 4K
+
+- User menyetujui bake celah panel 2K dan meminta versi 4K. Material prosedural dibake ulang di Blender pada 4096 × 4096. Detail celah dan aus diproyeksikan ulang di resolusi itu. UV, bentuk, rig, dan 5.300 segitiga dipertahankan. Kepadatan rata-rata UV 196 texel/m.
+- File Blender kandidat dibuka ulang dan lulus verifikasi 10 peta 4K terkemas, termasuk dua peta height 16-bit. Recoil mengonfirmasi dimensi GPU ketiga atlas per varian. Tangkap pasangan 2K dan 4K pada kamera yang sama di 15,5 – 149,1 m. Perbedaan halus di zoom dekat dan sangat kecil dari 39 m.
+- Sumber, tekstur, skrip, dan banding-2k-4k.png di .cache/uji-tekstur-4k-tank-ringan-f2/. Model aktif dan tekstur aktif sama dengan salinan pembanding. Uji visual saja sesuai arahan user.
+
+### 2026-11-29, Codex — uji bake celah panel Tank Ringan F2 V2
+
+- Bake kandidat dari UV Blender yang sudah disetujui. Celah dek depan, panel servis atap turret, sambungan samping, dan aus terputus di tepi pelat diproyeksikan ke atlas 2K. Mesh sumber tetap 5.300 segitiga. Mask warna tim dan texel emisi cocok pada verifikasi piksel. Height detail 16-bit memuat kedalaman relatif sampai 4,8 mm.
+- Sepuluh tangkapan Recoil dari 28,1 / 31,2 / 39,1 / 89,1 / 149,1 m dengan shader seimbang yang sama. Panel dek dan turret terbaca pada 39,1 m. Pada 89,1 m garis mulai menyatu dengan camo, dan sekitar 149 m perubahan sulit dilihat. Uji kandidat sesuai arahan user, tanpa pengukuran performa.
+- Bukti, skrip, dan peta tekstur di .cache/uji-bake-panel-tank-ringan-f2/. Status menunggu penilaian user. Kandidat masih di salinan Recoil.
+
+### 2026-11-29, Codex — uji material Tank Ringan F2 V2
+
+- Perbandingan grafis di salinan Recoil 2026.09.03 pada Central Hill, RTX 4060, tangkapan 1912 × 1072 dan sudut 55°. Lima mode mencakup bawaan, shader kontrol tanpa peta tambahan, normal, normal + roughness, dan setelan seimbang. Jarak terukur 28,1 / 39,1 / 89,1 / 149,1 m. Model, atlas warna 2K, mask tim, dan pencahayaan sama. LOD dimatikan pada semua mode untuk menjaga geometri.
+- Setelan seimbang memberi detail cat lebih terbaca pada pelat yang sebelumnya tertutup sorotan putih. Normal dari bake lama perbedaannya halus. Setelan kandidat memakai normal 1,6×, roughness, AO dari atlas sumber, dan pembatasan puncak sorotan. Pada area pelat kiri di gambar 28,1 m, piksel hampir putih (kanal maksimum >= 248 dan minimum >= 230) turun dari 1.637 ke 0. Perbandingan dan log ada di .cache/material-tank-ringan-f2/ (banding-material.png, ukur-final/uji.log, dan ukur-final/perbandingan.log). Untuk mengulang, jalankan python .cache/material-tank-ringan-f2/uji.py <nama-run-baru>.
+- Uji mencakup tiga warna tim dengan tank diam. Performa pertempuran ramai, pose bergerak, pergantian LOD, dan integrasi renderer aktif masih perlu diuji bila kandidat diteruskan.
+
+### 2026-11-29, Codex — Deathmatch jadi satu-satunya mode
+
+- Pilihan Rebut Point dihapus dari menu. Seluruh start script, termasuk yang membawa `mode=titik`, masuk Deathmatch. HUD dan medan memakai tampilan Deathmatch. Gadget skor diganti oleh `deathmatch.lua` yang menentukan hasil berdasarkan Command Core per kubu. Skenario uji cepat berbasis tank memakai eliminasi unit.
+- Menu, HUD, serta hitungan kemenangan 1v1, 4v4, eliminasi unit, dan seri sempat diperiksa sebelum user meminta cukup penghapusan. Pekerjaan ditutup pada perubahan mode.
+
+### 2026-11-29, Codex — Tank Ringan V2 Fraksi 2 masuk game aktif
+
+- Sesuai arahan user, `tank_ringan_f2` diganti dengan model V2 dan bangkai, tekstur, gambar, rig, serta ukuran. Skrip pemasangan menunjuk paket V2. Cadangan `.cache/cadangan/tank-ringan-f2-sebelum-v2-20261129-204839/` terverifikasi SHA-256.
+- Uji copy game aktif lulus untuk daftar produksi, volume tabrakan 25 × 22 × 45 elmo, ketiga warna, roda, track, elevasi, bangkai, dan posisi lahir proyektil di moncong. [Hasil uji dan jalur cadangan](tank-ringan-fraksi-2.md#pemasangan-ke-game-aktif).
+
+### 2026-11-29, Codex — kandidat ekspor Tank Ringan V2 Fraksi 2
+
+- Ekspor GLB standar 5.300/1.266 segitiga. Recoil 5.924/1.266 tersimpan termasuk delapan fase tiap sisi dan 4.468 segitiga hidup tampil. Paket baru di `.cache/kandidat/fraksi-2/tank-ringan-v2/`.
+- Uji salinan Central Hill lulus untuk tiga tim, bangkai, dua track, roda, elevasi dan soket. Pratinjau zoom dekat/jauh tersedia dan kandidat dilanjutkan ke pemasangan atas arahan user. [Paket, hasil uji, dan ukuran pemasangan](tank-ringan-fraksi-2.md#ekspor-kandidat-dan-uji-recoil-v2).
+
+### 2026-11-29, Codex — bangkai Tank Ringan V2 Fraksi 2
+
+- Bangkai 1.266 segitiga (23,89% dari model hidup). Turret miring dan jebol, laras patah, rok tertekuk, track kiri putus. Model statis memakai atlas PBR 1K dan muat di tapak model hidup.
+- Buka ulang lulus untuk UV, tekstur PNG terkemas, batas tapak, dan 160 pose model hidup. File bangkai dibuka di Blender. Menunggu persetujuan sebelum ekspor kandidat. [Model, render, dan audit](tank-ringan-fraksi-2.md#bangkai-v2).
+
+### 2026-11-29, Codex — UV dan bake Tank Ringan V2 Fraksi 2
+
+- Atlas PBR 2K selesai dengan sembilan PNG, termasuk height 16-bit. Tiga bidang belakang turret diberi UV per segitiga tanpa menggeser vertex. Buka ulang lulus untuk tekstur, 5.300 segitiga dan 160 pose. Render tim biru, merah, dan kuning tersedia.
+- File tekstur dibuka di Blender untuk penilaian. Tahap berikutnya bangkai. [Model, render, peta dan audit](tank-ringan-fraksi-2.md#uv-dan-bake-pbr-v2).
+
+### 2026-11-29, Codex — mesh game Tank Ringan V2 Fraksi 2
+
+- 102 mesh digabung menjadi 21 dengan 5.300 segitiga. Kedua sabuk masuk mesh badan, patin kiri dan kanan tetap bergerak. Demo Blender mesh game sudah terbuka.
+- Buka ulang lulus di 156 frame dan empat pose kemiringan. Pivot, soket, koordinat track, bentuk, serta warna tim cocok. Menunggu persetujuan sebelum UV dan bake PBR. [Model, render dan audit](tank-ringan-fraksi-2.md#mesh-game-v2).
+
+### 2026-11-29, Codex — detail dan rig Tank Ringan V2 Fraksi 2
+
+- Model V2 kini 5.300 segitiga. Ditambah palka, periskop, strip tim, lampu, kisi mesin dan baut hub. Turret ±5°, laras −4° sampai +12°, dan soket ikut elevasi pada pivot di dalam bukaan depan.
+- Demo Blender 156 frame dibuka di jendela yang sama. Audit setelah buka ulang lulus untuk gerak roda dan track, ruang laras, soket, serta kemiringan ±12°. Menunggu penilaian user sebelum gabung mesh dan bake. [Demo, render dan audit](tank-ringan-fraksi-2.md#detail-dan-rig-v2).
+
+### 2026-11-29, Codex — blockout Tank Ringan V2 Fraksi 2
+
+- Mulai kandidat Mode B dari `tank-ringan-f2-v2.blend` buatan user. Track tertutup dengan delapan roda dan 52 mata per sisi. Sumber lolos cek SHA-256. Kandidat 4.216 segitiga, berukuran 7,78 × 3,48 × 3,33 m. Audit pose netral bersih dari irisan track dengan rok dan sasis.
+- Barisan 1:1 dibuka di Blender. Menunggu keputusan user tentang skala dan track sebelum detail serta rig. Game masih memakai model lama. [Sumber kandidat, angka dan render](tank-ringan-fraksi-2.md#model-pengganti-v2-29-november-2026).
+
+### 2026-11-29, Claude — ledakan gaya BAR + cahaya ledakan (belum di-commit)
+- Sejak commit `345dc6c`: bangunan tidak memakai energi (sudah di-commit). Belum di-commit: `LuaRules/Gadgets/efek_tempur_v2.lua` berisi lapisan ledakan gaya BAR (kilat tanah, cincin, percikan garis "-"; demo `blender-assets/fraksi-1/efek/ledakan/`) dan cahaya per ledakan.
+- Cahaya: `Spring.AddMapLight`/`AddModelLight` diuji A/B dan tidak berpengaruh sama sekali. Penggantinya piringan Lua yang mengikuti tanah dengan blending `DST_COLOR, ONE`. Area ledakan terukur lebih terang +6 (unit) sampai +28 (bangunan) pada kanal R. Model unit belum ikut diterangi.
+- Belum diuji: lapisan ledakan saat peluru kena tanah, serta gerak track Artileri F2/Heavy F1.
+
+### 2026-11-28, Codex — loreng gelap Fraksi 1 dipasang
+
+- Arahan lanjut dari user dipakai untuk memasang 14 file ke game aktif. SHA-256 cocok dan file lama dicadangkan. Uji Recoil dari salinan game aktif memuat LOD dan memunculkan semua sembilan unit.
+- [Lokasi cadangan dan hasil uji](kamuflase-loreng-fraksi-1.md#pemasangan-ke-game-aktif).
+
+### 2026-11-28, Codex — loreng gelap untuk sembilan unit Fraksi 1
+
+- User memilih loreng gelap dan meminta semua unit. Atlas kandidat dan barisan Blender selesai. Kandidat Tank Destroyer membaca UV atlas yang ditunjuk material sumber. Robot Insinyur mendapat UV cat bertekstur. Kedua perubahan mencakup model utama dan LOD dengan posisi, pivot, dan indeks tetap cocok.
+- [Serah terima, paket, dan render](kamuflase-loreng-fraksi-1.md). Recoil terisolasi memunculkan sembilan unit dan menghasilkan tiga screenshot. Paket aktif menunggu pemasangan Claude.
+
+### 2026-11-28, Codex — pratinjau loreng gelap Fraksi 1
+
+- Heavy Tank membuka varian hijau gelap dan cokelat tanah dengan pemisah khaki, bersebelahan dengan totol khaki. Audit mencocokkan 5.806 segitiga dan 188 pose.
+- [File dan render](heavy-tank-fraksi-1.md#varian-loreng-gelap). Menunggu penilaian sebelum bake.
+
+### 2026-11-28, Codex — pratinjau kamuflase totol khaki Fraksi 1
+
+- Referensi kedua diuji pada Heavy Tank sebagai varian khaki dengan totol hijau zaitun dan cokelat kemerahan. Kedua skin dibarisin di Blender. Audit buka ulang cocok dengan 188 pose dan 5.806 segitiga.
+- [File dan perbandingan pasir–totol](heavy-tank-fraksi-1.md#varian-totol-khaki). Menunggu penilaian sebelum bake atau penerapan ke unit lain.
+
+### 2026-11-28, Codex — pratinjau kamuflase pasir Fraksi 1
+
+- Heavy Tank dijadikan sampel untuk cat pasir dan bercak cokelat kemerahan ala semprot dari referensi user. Layer prosedural mengikuti bagian bergerak. Cek buka ulang cocok dengan 188 pose dan 5.806 segitiga sumber.
+- [Barisan warna lama dan baru](heavy-tank-fraksi-1.md#pratinjau-kamuflase-pasir). Menunggu penilaian palet sebelum bake atau penerapan pada kendaraan Fraksi 1 lain. Aset serah terima lama tetap berlaku.
+
+### 2026-11-28, Codex — Heavy Tank Fraksi 1 diserahkan ke Claude
+
+- Bangkai diterima lewat arahan lanjut. Sumber Blender final memuat 5.806 segitiga hidup dan 1.446 bangkai. Cek ulang cocok untuk 16 PNG, dua moncong, dan 188 pose hidup.
+- [Sumber final, checksum, dan kontrak impor](heavy-tank-fraksi-1.md#serah-terima-ke-claude). Pisahkan sisi roda dari 16 poros, turunkan patin untuk fase Recoil agar total tersimpan tetap di bawah 6.000, dan gunakan dua soket di bawah `laras`. Ekspor, data unit dan uji Recoil dilanjutkan Claude.
+
+### 2026-11-28, Codex — bangkai Heavy Tank Fraksi 1
+
+- Satu mesh statis 1.446 segitiga, 24,91% model hidup. Turret jebol dan miring, dua laras patah, kiri kehilangan rangkaian patin depan. Atlas 1K dengan tujuh PNG dan height 16-bit.
+- [File dan barisan 1:1](heavy-tank-fraksi-1.md#bangkai). Audit buka ulang mencakup tapak, UV, tekstur, dan 188 pose hidup. Menunggu penilaian bangkai sebelum serah terima.
+
+### 2026-11-28, Codex — UV dan bake Heavy Tank Fraksi 1
+
+- Atlas PBR 2048² dengan height 16-bit, normal tangent, dan sembilan PNG terkemas. Audit mencatat nol piksel UV tumpang tindih. Gerak track dan soket cocok di 188 pose, total tetap 5.806 segitiga.
+- [Sumber bertekstur, tiga warna tim, dan audit](heavy-tank-fraksi-1.md#uv-dan-bake-pbr). Menunggu penilaian tekstur sebelum bangkai.
+
+### 2026-11-28, Codex — mesh game Heavy Tank Fraksi 1
+
+- 86 mesh digabung menjadi 21 dengan 5.806 segitiga. Sabuk statis masuk badan, pose patin dan kaitan dua soket ke laras terjaga.
+- Audit buka ulang cocok untuk 180 frame demo dan delapan pose miring. [File Blender, render, dan audit](heavy-tank-fraksi-1.md#mesh-game). Menunggu penilaian sebelum UV dan bake.
+
+### 2026-11-28, Codex — detail dan rig Heavy Tank Fraksi 1
+
+- Arahan lanjut dari user dipakai untuk detail dan rig. Total 5.806 segitiga, dua soket moncong, elevasi −4° hingga +18°, dan turret dinaikkan 6,5 cm untuk ruang putar.
+- Demo Blender memverifikasi sinkronisasi pada 180 frame. Cek ulang mencakup 288 pose yaw/elevasi dan delapan cek kemiringan ±12°. [Demo, render, dan audit](heavy-tank-fraksi-1.md#detail-dan-rig). Menunggu penilaian sebelum penggabungan mesh game.
+
+### 2026-11-28, Codex — blockout dan track Heavy Tank Fraksi 1
+
+- Sumber Heavy Tank dua laras dilanjutkan pada salinan Blender. Skala sementara 1,85×, ukuran 10,15 × 4,58 × 3,06 m termasuk laras, dan 5.154 segitiga. Dua sabuk tertutup punya 51 patin per sisi. Cek pose diam mencatat nol irisan patin dengan rok baja.
+- [Model, audit, dan barisan 1:1](heavy-tank-fraksi-1.md). Menunggu penilaian skala dan track sebelum detail, soket, serta rig. SHA-256 sumber cocok.
+
+### 2026-11-28, Codex — Radar Fraksi 2 diserahkan ke Claude
+
+- Model hidup 1.530 segitiga dan bangkai 670 segitiga siap sebagai sumber Blender. Aset memakai kunci `radar_f2`. Ekspor dan integrasi dilanjutkan Claude.
+- [Sumber final, checksum, dan cek integrasi](radar-fraksi-2.md#serah-terima-ke-claude). Pertahankan node `parabola` dan sambungkan emisi runtime ke status daya agar lampu bisa padam.
+
+### 2026-11-28, Codex — bangkai Radar Fraksi 2
+
+- Bangkai satu mesh statis, 670 segitiga, atlas 1K. Panel jatuh, dudukan miring, dan enam puing tetap dalam tapak 8 × 8 m. Audit buka ulang mencakup UV, tujuh PNG, dan demo hidup 145 frame.
+- [File Blender dan render barisan](radar-fraksi-2.md#bangkai-untuk-penilaian). Kunci kandidat `radar_f2`. Menunggu penilaian sebelum serah terima ke Claude.
+
+### 2026-11-28, Codex — UV dan bake Radar Fraksi 2
+
+- Radar bertekstur memakai atlas PBR 2048² dan height 16-bit dengan 0 piksel UV tumpang tindih. Sembilan PNG terkemas, 10 pose mesh, dan 145 frame putaran serta lampu lulus cek buka ulang. Total tetap 1.530 segitiga.
+- [Render tiga warna tim dan demo daya](radar-fraksi-2.md#uv-dan-bake-pbr-untuk-penilaian). Menunggu penilaian sebelum bangkai. Ekspor final dan integrasi untuk Claude.
+
+### 2026-11-28, Codex — mesh game Radar Fraksi 2
+
+- 97 mesh digabung menjadi badan dan kepala putar. Total tetap 1.530 segitiga. Buka ulang memverifikasi geometri pada 10 pose dan putaran serta lampu pada 145 frame.
+- [Demo Blender, render, dan audit](radar-fraksi-2.md#mesh-game-untuk-penilaian). Menunggu penilaian sebelum UV dan bake. Ekspor final dan integrasi mengikuti serah terima ke Claude.
+
+### 2026-11-28, Codex — detail dan rig Radar Fraksi 2
+
+- Blockout disetujui. Detail pintu, baut, kisi dan pengikat sensor ditambahkan. Dimensi tetap 7,10 × 6,66 × 6,63 m dengan 1.530 segitiga. Kepala mencapai 90°/detik kemudian melambat setelah daya mati.
+- [Demo Blender dan audit 145 frame](radar-fraksi-2.md#detail-dan-putaran-untuk-penilaian). Menunggu penilaian untuk penggabungan mesh.
+
+### 2026-11-28, Codex — blockout Radar Fraksi 2
+
+- Radar dua panel pada menara tertutup. Ukuran 7,10 × 6,66 × 6,63 m dan 614 segitiga. Tapak 8 × 8 m. Kepala `parabola` dipisah dengan pivot Z=4,837 m dan sapuan 6,58 m.
+- [File Blender, barisan 1:1, dan pengukuran](radar-fraksi-2.md). Menunggu penilaian bentuk dan skala sebelum detail serta animasi.
+
+### 2026-11-28, Claude — Artileri F2 masuk game (belum di-commit)
+
+- Ekspor dan konversi di `blender-assets/fraksi-2/tank-artilery-f2-review/` (`ekspor_artileri_f2.py`, `siapkan_recoil_artileri_f2.py`, turunan skrip Destroyer F2). Paket di `.cache/kandidat/fraksi-2/artileri/`, terdaftar di `tools/pasang_fraksi2.py` dan `padanan` di `gamedata/fraksi2.lua`. Model hidup 4.840 segitiga tersimpan (8 fase track), 3.272 tampil. Bangkai 996.
+- `rig.netral` = 35,79°. `scripts/unit_fraksi1.lua` memutar laras relatif terhadap sudut itu dan memakai pose diam `max(15°, rig.min)`. Pengecekan nama `artileri_ringan` di skrip unit dan HUD kini memakai `customParams.dasar`.
+- Uji Recoil: tembak dekat (35 m) dan jauh (110 m) jalan, laras naik sesuai jarak, dan opsi produksi Vehicle Factory F2 sudah ada. Gerak track belum terlihat karena perintah Move dari hook uji juga diabaikan untuk Artileri F1 (masalah hook, bukan unit).
+### 2026-11-28, Codex — Artileri Fraksi 2 disetujui dan diserahkan
+
+- User menyetujui bangkai dan meminta serah terima ke Claude. File Blender final berisi model hidup 4.168 segitiga, bangkai 996 segitiga, dan atlas terkemas. Kedua root memakai kunci `artileri_ringan_f2`.
+- [Petunjuk ekspor dan integrasi Artileri](artileri-fraksi-2.md#serah-terima-ke-claude) mencatat scene produksi, rig dan soket, anggaran fase track, offset elevasi netral 35,79°, serta cek Recoil yang masih terbuka.
+
+### 2026-11-28, Claude — ekspor final dan integrasi Fraksi 2 (belum di-commit)
+
+- Ekspor ulang 9 aset (soket menara ikut) dan uji batch lulus 15/15. `--publish` memasukkannya ke inventaris di `batch-recoil/ekspor-recoil/` (628 berkas).
+- Integrasi:
+  - `tools/pasang_fraksi2.py`: model, rig, dan potret.
+  - `gamedata/fraksi2.lua`: def cermin Fraksi 1, Engineer Tank, dan Heavy Tank.
+  - `gamedata/fraksi.lua`: identitas lintas fraksi.
+  - Pilihan fraksi di menu (`fraksi_<tim>=2`).
+  - Gadget daya, rawat, rebut titik, mesin, efek, dan AI (`lawan_skenario` menimpa id per tim) disesuaikan.
+  - `TextureMemPoolSize = 1024` di config rilis.
+- Jebakan: rig Fraksi 2 membatasi laras −3° sampai −5° sehingga tank tidak menembak ke bawah lereng. `unit_fraksi1.lua` kini memakai batas tembak padanan Fraksi 1. Laras model tetap dibatasi rig.
+- Artileri Fraksi 2 (Codex) belum masuk. Kalau sudah lulus, tambahkan ke `PAKET` di `pasang_fraksi2.py` dan `padanan` di `fraksi2.lua` (`artileri_ringan_f2`). `F.kunci` otomatis memakainya.
+- Angka uji ada di README bagian Fraksi 2.
+
+### 2026-11-28, Codex — bangkai Artileri Fraksi 2
+
+- Bangkai 996 segitiga dalam satu mesh statis, atlas 1K, atap jebol, laras patah, dan track kiri putus. Buka ulang memverifikasi 7 PNG, UV dan 23 pose model hidup. Barisan 1:1 siap untuk penilaian.
+- [Sumber Blender dan catatan serah terima](artileri-fraksi-2.md#bangkai-untuk-penilaian). Kunci kandidat `artileri_ringan_f2`. Ekspor final dan integrasi untuk Claude setelah penilaian.
+
+### 2026-11-28, Codex — UV dan bake Artileri Fraksi 2
+
+- Atlas PBR 2048² dan height 16-bit selesai. Audit 0 piksel UV tumpang tindih, sembilan PNG terkemas, tiga warna tim, serta 23 pose rig lulus. Model tetap 10 mesh dan 4.168 segitiga.
+- [File Blender, render tiga warna tim, dan laporan](artileri-fraksi-2.md#uv-dan-bake-pbr-untuk-penilaian). Menunggu penilaian sebelum membuat bangkai. Ekspor final dan integrasi untuk Claude.
+
+### 2026-11-28, Codex — mesh game Artileri Fraksi 2
+
+- Penggabungan dari salinan sesi Blender aktif menghasilkan 10 mesh dari 59, tetap 4.168 segitiga. Buka ulang mencocokkan pivot, soket dan patin di 23 pose. Camo dan strip tim terjaga.
+- [Demo, render, dan audit](artileri-fraksi-2.md#mesh-game-untuk-penilaian). Menunggu penilaian sebelum UV dan bake. Ekspor final serta integrasi tetap untuk Claude.
+
+### 2026-11-28, Codex — detail dan rig Artileri Fraksi 2
+
+- Model 4.168 segitiga dengan palka, kisi, visor, lampu, strip tim, dan tutup hub. Demo 184 frame di Blender menyinkronkan roda dan track. Rumah laras tetap dengan usulan elevasi 18°–60°.
+- Buka ulang lulus untuk 15 pose dan 85 sudut cek laras. [Laporan dan demo](artileri-fraksi-2.md#detail-dan-rig-untuk-penilaian). Menunggu penilaian sebelum penggabungan mesh game. Ekspor final serta integrasi tetap untuk Claude.
+
+### 2026-11-28, Codex — blockout Artileri Fraksi 2
+
+- File aktif user `tank-artilery-f2.blend` dikonfirmasi lewat MCP Blender. Salinan blockout dengan dua sabuk, 56 patin per sisi dan camo piksel dibuka di jendela yang sama. Ukuran usulan 6,35 × 4,05 × 5,04 m, 3.436 segitiga.
+- [Laporan dan barisan Blender](artileri-fraksi-2.md). Menunggu penilaian bentuk dan skala sebelum detail dan rig. Ekspor final serta integrasi tetap untuk Claude.
+
+### 2026-11-28, Codex — serah terima ekspor dan integrasi Fraksi 2
+
+- User menyerahkan ekspor final dan integrasi ke Claude. Paket sumber berisi 15 aset dan 423 berkas. SHA-256 seluruh paket cocok.
+- Enam tank punya paket Recoil yang sudah diuji per aset. Sembilan aset lain punya ekspor percobaan terpisah. Uji gabungan masih perlu diulang setelah koreksi soket Menara dan pemasangan data rig Tank Insinyur. Roster aktif belum dipasang.
+- [Inventaris, temuan uji, dan jalur lanjut untuk Claude](batch-aset-fraksi-2.md#serah-terima-ekspor-dan-integrasi-ke-claude).
+
+### 2026-11-28, Codex — Medium Tank Destroyer masuk batch Fraksi 2
+
+- Penambahan disetujui lewat arahan lanjut. Paket Medium Tank Destroyer mencakup model hidup dan bangkai, atlas, varian Recoil, rig, dan bukti uji.
+- Audit SHA-256 cocok untuk 37 berkas Destroyer dan seluruh 423 berkas batch. Batch berisi 15 aset. Enam paket tank sudah memiliki varian Recoil dan sembilan aset masih berupa sumber Blender. [Inventaris dan langkah berikutnya](batch-aset-fraksi-2.md)
+
+### 2026-11-28, Codex — ekspor kandidat Medium Tank Destroyer Fraksi 2
+
+- GLB standar hidup 4.920 segitiga dan bangkai 1.192. Varian hidup Recoil 5.592 segitiga tersimpan dengan delapan fase per sisi, 4.024 tampil. Cek nama, pivot, UV, dan soket lulus.
+- Uji grafis Central Hill selesai untuk tiga warna tim, bangkai, putaran roda, 182 pergantian fase track, dan elevasi blok laras −4° sampai +14°. Jarak engsel ke soket tetap 37,852 elmo. Menunggu penilaian sebelum masuk batch. [Laporan, pratinjau, dan manifest](medium-destroyer-fraksi-2.md#ekspor-kandidat-dan-uji-recoil)
+
+### 2026-11-28, Codex — bangkai Medium Tank Destroyer Fraksi 2
+
+- Bangkai dari model baked memuat atap robek, laras patah, dan track kiri putus. Satu mesh, 1.192 segitiga atau 24,23% dari model hidup. Jejak visual berada dalam batas sasis hidup.
+- Buka ulang lulus untuk mesh statis, UV, PBR 1K, tujuh PNG terkemas, dan 19 pose model hidup. Menunggu penilaian sebelum ekspor dan uji Recoil. [Laporan dan render](medium-destroyer-fraksi-2.md#bangkai-untuk-penilaian)
+
+### 2026-11-28, Codex — UV dan bake Medium Tank Destroyer Fraksi 2
+
+- Atlas PBR 2048² sudah dibake dari versi poros revisi. Sembilan tekstur terkemas termasuk mask tim, emisi, serta height 16-bit. Buka ulang lulus cek PNG, kanal ORM, dan nol piksel UV tumpang tindih.
+- Model tetap 15 mesh dan 4.920 segitiga. Audit ulang 19 pose dan sapuan elevasi 37 sudut lulus. Menunggu penilaian material sebelum membuat bangkai. [Laporan dan pratinjau](medium-destroyer-fraksi-2.md#uv-dan-bake-pbr-untuk-penilaian)
+
+### 2026-11-28, Codex — revisi poros elevasi Medium Tank Destroyer Fraksi 2
+
+- Poros X lokal dipindah ke tengah blok pangkal yang ditandai user. Blok dan laras kini naik-turun bersama pada −4° hingga +14°. Geometri netral cocok dan mesh tetap 4.920 segitiga.
+- Buka ulang lulus untuk 19 pose rig dan 37 sudut pengecekan dudukan depan. Versi revisi sudah terbuka di Blender untuk penilaian sebelum UV dan bake. [Laporan dan perbandingan](medium-destroyer-fraksi-2.md#revisi-poros-elevasi)
+
+### 2026-11-28, Codex — mesh game Medium Tank Destroyer Fraksi 2
+
+- Sebanyak 65 mesh menjadi 15 mesh dengan 4.920 segitiga. Dua sabuk statis ikut badan. Patin, roda, laras, dan soket mempertahankan geraknya.
+- Buka ulang dan cek 19 pose lulus, termasuk empat kemiringan ±12°. Camo dan strip tim masih prosedural. Menunggu penilaian sebelum UV dan bake PBR. [Laporan dan render](medium-destroyer-fraksi-2.md#mesh-game-untuk-penilaian)
+
+### 2026-11-28, Codex — detail dan rig Medium Tank Destroyer Fraksi 2
+
+- Palka, kisi mesin, visor, lampu, bracket, dan strip tim ditambahkan. Kandidat 4.920 segitiga. Rumah laras tetap dengan elevasi laras −4° hingga +14°.
+- Demo Blender menggerakkan roda dan patin dari satu jarak. Cek pembukaan ulang mencakup 15 pose dan soket pada empat kemiringan ±12°. Menunggu penilaian sebelum penggabungan mesh game. [Laporan dan render](medium-destroyer-fraksi-2.md#detail-dan-rig-untuk-penilaian)
+
+### 2026-11-28, Codex — blockout Medium Tank Destroyer Fraksi 2
+
+- Blockout user dilanjutkan pada salinan di Blender. Roda diringankan dan dipasangi dua sabuk tertutup, masing-masing 56 patin dan mencakup 11 roda. Kandidat 4.452 segitiga dengan camo piksel Fraksi 2.
+- Usulan skala 1,27× menghasilkan 10,078 × 3,602 × 3,027 m. File dibuka ulang dan lolos cek jumlah segitiga, sabuk, celah roda, dan SHA-256 sumber. Menunggu penilaian atas barisan 1:1 sebelum rig dan detail. [Laporan dan pratinjau](medium-destroyer-fraksi-2.md)
+
+### 2026-11-27, Codex — Tank Insinyur masuk batch Fraksi 2
+
+- Arahan lanjut menyetujui penambahan Tank Insinyur ke batch. Paket berisi model hidup 5.684 segitiga, bangkai 1.324, varian Recoil, rig, skrip konstruksi, atlas, dan bukti uji.
+- SHA-256 cocok untuk 38 berkas Tank Insinyur dan seluruh 386 berkas dari 14 aset pada batch. Sembilan aset masih berupa sumber Blender. Langkah berikutnya ekspor kesembilannya dan uji satu batch di salinan Recoil. [Inventaris dan status batch](batch-aset-fraksi-2.md)
+
+### 2026-11-27, Codex — ekspor kandidat Tank Insinyur Fraksi 2
+
+- GLB hidup 5.684 segitiga dan bangkai 1.324. Varian Recoil hidup menyimpan 5.684 segitiga termasuk delapan fase per sisi. Satu fase per sisi memakai 3.992 segitiga saat jalan dan 4.004 saat kerja.
+- Uji grafis Central Hill memeriksa tiga warna tim, roda, 113 pergantian fase track, bangkai, dan pembangunan Gardu dari soket alat. Lengan kembali dan lampu padam saat berhenti. Paket Mode B siap dinilai sebelum dikumpulkan ke batch. [Laporan, pratinjau, dan petunjuk integrasi](tank-insinyur-fraksi-2.md#ekspor-kandidat-dan-uji-recoil)
+
+### 2026-11-27, Codex — bangkai Tank Insinyur Fraksi 2
+
+- Bangkai dengan atap jebol, lengan tertekuk, dan track kiri putus selesai di Blender. Satu mesh statis, 1.324 segitiga (23,29% dari model hidup), dengan atlas PBR 1024² dan tanpa emisi.
+- Buka ulang lulus untuk skala, radius, UV, dan 7 PNG terkemas. Rig hidup cocok pada 15 pose. Menunggu penilaian visual sebelum ekspor dan uji kandidat Recoil. [Laporan dan pratinjau](tank-insinyur-fraksi-2.md#bangkai-untuk-penilaian)
+
+### 2026-11-27, Codex — UV dan bake Tank Insinyur Fraksi 2
+
+- Atlas 2048² memuat PBR, mask tim, emisi, dan height 16-bit. Sembilan peta terkemas cocok saat dibuka ulang. Atlas punya 0 piksel UV tumpang tindih dan 112,55 texel/m.
+- Model tetap 14 mesh dan 5.684 segitiga. Verifikasi 15 pose, lampu depan, indikator kerja, dan tiga warna tim selesai. Setelah penilaian, lanjut bangkai. [Laporan dan pratinjau bake](tank-insinyur-fraksi-2.md#uv-dan-bake-pbr-untuk-penilaian)
+
+### 2026-11-27, Codex — mesh game Tank Insinyur Fraksi 2
+
+- Menggabungkan 48 mesh menjadi 14 bagian berporos dengan 5.684 segitiga. Sabuk tetap di badan, kedua kelompok patin mempertahankan shape key, dan soket ikut boom.
+- Posisi, normal, camo, serta rig cocok pada 15 pose dan empat kemiringan ±12°. Pembukaan ulang lulus. Setelah penilaian, lanjut unwrap dan bake PBR. [Laporan dan demo](tank-insinyur-fraksi-2.md#mesh-game-untuk-penilaian)
+
+### 2026-11-27, Codex — detail dan rig Tank Insinyur Fraksi 2
+
+- Visor, lampu, kisi servis, dudukan putar, engsel, dan kepala alat dipasang pada model yang disetujui. Model detail 5.684 segitiga. Camo mengikuti bagian bergerak.
+- Demo 216 frame memperlihatkan maju, berhenti, kerja, lipat, dan mundur. Cek ulang 15 pose dari file Blender lulus untuk roda, track, lengan, serta soket. Setelah penilaian, lanjut mesh game per bagian. [Laporan, render, dan demo](tank-insinyur-fraksi-2.md#detail-dan-rig-untuk-penilaian)
+
+### 2026-11-27, Codex — blockout Tank Insinyur Fraksi 2 untuk penilaian
+
+- Sumber aktif user disalin lewat Blender lokal. Kandidat mempertahankan badan, lengan, dan posisi roda. Track tertutup ditambahkan dengan 60 patin per sisi, material camo dari resep Fraksi 2, dan strip tim di atap. Total 5.920 segitiga.
+- Ukuran barisan 1:1 adalah 4,678 × 5,128 × 4,181 m. Render RTS, samping, dan barisan dengan Scout serta Medium siap dinilai. Langkah berikutnya detail kabin dan lengan kerja serta rig setelah penilaian bentuk dan skala. [Laporan dan file Blender](tank-insinyur-fraksi-2.md).
+
+### 2026-11-27, Codex — Tank Ringan masuk batch Fraksi 2
+
+- Bake roda ke atlas PBR 2048² selesai. GLB standar hidup 5.676 segitiga dan bangkai 5.028. Varian Recoil menyimpan 5.876 segitiga hidup termasuk empat fase per sisi, dengan 5.240 segitiga saat satu fase per sisi tampil.
+- Uji grafis di salinan Recoil lulus untuk tiga warna tim, perpindahan 116,2 elmo, putaran roda, 112 pergantian fase track, elevasi moncong, dan bangkai. Metadata yaw ±5° disiapkan untuk integrasi. [Laporan dan pratinjau](tank-ringan-fraksi-2.md).
+- Batch 13 aset dan 348 file lolos audit SHA-256. Langkah berikutnya mengekspor sembilan aset Blender tersisa lalu menguji semuanya dalam satu salinan Recoil. [Status batch](batch-aset-fraksi-2.md).
+
+### 2026-11-27, Codex — Tank Ringan Fraksi 2 dipertahankan dan diringankan
+
+- User membatalkan penghapusan dan meminta batas 6.000 segitiga. Kandidat Blender memakai sumber asli, 5.728 segitiga model hidup dan 5.098 bangkai, dengan camo dari PNG barisan, roda 12 sisi, serta 53 mata per track.
+- Perbandingan skala, pembukaan ulang file, 12 pose, dan soket laras lulus. [Laporan dan render](tank-ringan-fraksi-2.md). Setelah penilaian, bake roda lalu ekspor dan uji varian Recoil sebelum menambahkannya ke batch.
+
+### 2026-11-27, Codex — Heavy Tank masuk batch Fraksi 2
+
+- Ekspor GLB standar menghasilkan 5.192 segitiga hidup dan 5.510 bangkai. Varian Recoil hidup menyimpan 5.760 segitiga termasuk lima fase track per sisi, dengan 4.624 segitiga saat satu fase per sisi tampil.
+- Uji grafis di salinan Recoil lulus untuk tiga warna tim, roda, track, elevasi tiga soket, dan bangkai. [Laporan Heavy Tank](heavy-tank-fraksi-2.md). Tiga moncong tersedia di rig kandidat untuk integrasi tembak.
+- Batch berisi 12 aset dan 312 file yang cocok dengan audit SHA-256. Tank Ringan masih perlu diringankan. [Inventaris dan status batch](batch-aset-fraksi-2.md).
+
+### 2026-11-27, Codex — Heavy Tank Fraksi 2 diringankan dan dimetalikkan
+- Model hidup turun dari 26.203 ke 5.217 segitiga. Bangkai turun dari 6.489 ke 5.519. Camo dikemas dari PNG barisan dan metallic rata-rata pelat bercamo naik dari 0,55 ke 0,94, roughness 0,36.
+- Pivot, tiga soket, tujuh pose, dan gerak track relatif ke sasis lulus di Blender. Tiga warna tim dan bangkai dirender. Kandidat terbuka di Blender. [Laporan dan render](heavy-tank-fraksi-2.md). Menunggu penilaian sebelum dimasukkan ke batch.
+
+### 2026-11-27, Codex — Substation masuk batch, audit dua tank Fraksi 2
+- Bangkai Substation disetujui lewat arahan lanjut. [Batch Fraksi 2](batch-aset-fraksi-2.md) berisi sebelas aset dan 277 file yang lolos audit SHA-256. Salinan Blender Substation dibuka ulang. Model hidup 3.652 segitiga, bangkai 908, dan 16 PNG terkemas cocok.
+- GLB lama Tank Ringan 30.536 / 5.098 segitiga, Heavy Tank 26.203 / 6.489 segitiga (hidup / bangkai). Audit barisan mengonfirmasi albedo terkemas keduanya berbeda dari PNG camo hasil bake. Gunakan PNG barisan saat menyiapkan mesh ringan. [Audit camo](camo-piksel-fraksi-2.md).
+
+### 2026-11-27, Codex — bangkai Substation Fraksi 2
+- Bake disetujui lewat arahan lanjut. Atap trafo jebol, palang tembaga putus, dan satu isolator jatuh. Bangkai satu mesh statis, 908 segitiga, muat tapak usulan 8 × 8 m. Atlas PBR 1K, lampu padam dan panel tim dilepas.
+- Sumber dibuka ulang dalam barisan 1:1 hidup dan bangkai. Enam belas PNG terkemas cocok dengan file mentah. [Laporan dan render Substation](substation-fraksi-2.md#bangkai). Menunggu penilaian sebelum dikumpulkan ke batch Fraksi 2.
+
+### 2026-11-26, Codex — UV dan bake Substation Fraksi 2
+- Mesh game disetujui lewat arahan lanjut. Atlas PBR 2048² dan height 16-bit selesai. Pulau UV pegangan pintu servis dipisah agar tidak bertumpuk. Geometri dan pivot cocok dengan sumber, total 3.652 segitiga.
+- Tiga warna tim, lampu teal, dan render dekat diperiksa. Sembilan PNG terkemas cocok dengan sumber setelah dibuka ulang di Blender. [Laporan Substation](substation-fraksi-2.md#uv-dan-bake). Menunggu penilaian tekstur sebelum membuat bangkai.
+
+### 2026-11-26, Codex — mesh game Substation Fraksi 2
+- Detail disetujui. Sebanyak 70 mesh digabung jadi satu mesh statis, total 3.652 segitiga. Pivot, triangulasi, posisi vertex, normal, dan material cocok dengan sumber.
+- Model dibuka ulang dan tiga warna tim diperiksa dari kamera RTS. [Laporan Substation](substation-fraksi-2.md#mesh-game). Menunggu penilaian sebelum UV dan bake PBR.
+
+### 2026-11-26, Codex — detail Substation Fraksi 2
+- Arahan lanjut dipakai untuk menambah panel servis, ventilasi, sambungan terminal, rel pendingin, dan konduit belakang. Total 3.652 segitiga, dimensi 7,55 × 7,43 × 5,21 m.
+- Model dibuka ulang di Blender dan render RTS, dekat, serta belakang sudah diperiksa. [Laporan Substation](substation-fraksi-2.md#detail). Menunggu penilaian detail sebelum mesh game statis.
+
+### 2026-11-26, Codex — Relay masuk batch, penilaian Substation
+- Bangkai Relay disetujui. [Batch Fraksi 2](batch-aset-fraksi-2.md) berisi sepuluh aset dan 250 file yang lolos audit SHA-256. Salinan `.blend` Relay dibuka ulang. Model hidup 2.156 segitiga, bangkai 684, dan 16 PNG terkemas cocok. Ekspor bersama masih menunggu.
+- [Substation](substation-fraksi-2.md) terbuka di Blender pada skala 1:1 bersama HQ, Relay final, dan Robot Infanteri. Dimensi 7,55 × 7,43 × 5,21 m, total 1.984 segitiga. Render RTS dan dekat sudah diperiksa. Menunggu persetujuan bentuk dan skala sebelum detail Substation.
+
+### 2026-11-26, Codex — bangkai Relay Fraksi 2
+- Bake disetujui lewat arahan lanjut. Kepala pemancar roboh, antena dan tiang puncak patah, lampu padam. Bangkai satu mesh statis, 684 segitiga, muat tapak usulan 8 × 8 m, atlas PBR 1K.
+- Sumber dibuka ulang dalam perbandingan hidup dan bangkai 1:1. Tujuh PNG bangkai terkemas cocok dengan file mentah. [Laporan dan render Relay](relay-fraksi-2.md#bangkai). Menunggu penilaian sebelum dikumpulkan ke batch Fraksi 2.
+
+### 2026-11-26, Codex — UV dan bake Relay Fraksi 2
+- Mesh game disetujui. Bake PBR 2048² dengan height 16-bit selesai. UV tanpa tumpang tindih. Pembukaan ulang Blender memverifikasi 2.156 segitiga, pivot, dan sembilan PNG terkemas.
+- Camo, lampu teal, dan tiga warna tim dicek lewat render. [Laporan Relay](relay-fraksi-2.md#uv-dan-bake). Menunggu penilaian tekstur sebelum membuat bangkai. Ekspor menunggu batch Fraksi 2.
+
+### 2026-11-26, Codex — mesh game Relay Fraksi 2
+- Sesudah detail disetujui, 42 mesh digabung menjadi satu mesh statis dengan 2.156 segitiga. Pivot, triangulasi, posisi vertex, normal sudut, dan penempatan material cocok dengan sumber.
+- Tiga warna tim dan lampu teal dicek lewat render RTS. Model dibuka ulang di Blender. [Laporan Relay](relay-fraksi-2.md#mesh-game). Menunggu penilaian sebelum UV dan bake PBR.
+
+### 2026-11-26, Codex — detail Relay Fraksi 2
+- User menyetujui bentuk tripod dan skala. Baut umpak, kotak servis, konduit, braket antena, serta flens puncak ditambahkan. Relay berukuran 6,578 × 6,578 × 8,61 m dengan 2.156 segitiga dan satu lampu status teal.
+- Verifikasi pembukaan ulang serta render RTS, tampak dekat, dan belakang lulus. [Laporan Relay](relay-fraksi-2.md#detail). Menunggu persetujuan detail sebelum mesh game statis.
+
+### 2026-11-26, Codex — Depot masuk batch, penilaian Relay
+- Bangkai Depot disetujui lewat arahan lanjut. [Batch Fraksi 2](batch-aset-fraksi-2.md) berisi sembilan aset dan 223 file yang lolos audit SHA-256. Salinan `.blend` Depot dibuka ulang, 2.888 segitiga hidup, 716 segitiga bangkai, dan 16 PNG terkemas cocok. Ekspor bersama masih menunggu.
+- [Relay](relay-fraksi-2.md) terbuka di Blender pada barisan 1:1 dengan HQ, Robot Infanteri, dan Substation. Relay berukuran 6,578 × 6,578 × 8,61 m dengan 1.016 segitiga. Render RTS dan tampak dekat sudah diperiksa. Menunggu persetujuan bentuk dan skala sebelum detail Relay.
+
+### 2026-11-26, Codex — bangkai Depot Fraksi 2
+- Atap tengah jebol, tudung samping amblas, dan puing berserakan di pelataran. Bangkai satu mesh statis, 716 segitiga, muat di tapak usulan 16 × 16 m. Atlas PBR 1K, lampu padam dan panel tim dilepas.
+- Sumber dibuka ulang di Blender dalam barisan 1:1 hidup dan bangkai. Tujuh PNG bangkai cocok dengan berkas mentah. [Laporan dan render Depot](depot-fraksi-2.md#bangkai). Menunggu penilaian sebelum Depot dikumpulkan ke batch Fraksi 2.
+
+### 2026-11-26, Codex — UV dan bake Depot Fraksi 2
+- Atlas PBR 2048² selesai, termasuk height 16-bit. Sumber tahap baru dibuka ulang di Blender dan sembilan PNG di dalam .blend cocok dengan file terpisah. Total 2.888 segitiga.
+- UV tanpa tumpang tindih. Semua 15 sinar jalur dan 15 sampel ramp lulus. Render RTS tiga warna tim dan tampak halaman tersedia di [laporan Depot](depot-fraksi-2.md). Menunggu penilaian tekstur sebelum membuat bangkai. Ekspor dijadwalkan bersama batch Fraksi 2.
+
+### 2026-11-26, Codex — mesh game Depot Fraksi 2
+- Setelah detail disetujui, Depot digabung dari 64 mesh menjadi satu mesh statis. Total 2.888 segitiga. Pivot, triangulasi, posisi, normal, dan material diperiksa terhadap sumber.
+- Uji ulang 15 sinar akses dan 15 sampel ramp lulus. Tiga warna tim dirender dari kamera RTS. [Laporan Depot](depot-fraksi-2.md). Tahap berikut setelah penilaian adalah UV dan bake PBR.
+
+### 2026-11-26, Codex — detail Depot Fraksi 2
+- Arahan lanjut dipakai untuk mendetailkan tiga bay, peti, atap, dan akses tengah. Ramp naik 26 cm dengan kemiringan 7,26°. Total 2.888 segitiga. Detail dan ramp muat di usulan tapak 16 × 16 m.
+- 15 sinar akses dan 15 sampel tinggi ramp lulus di Blender. [Laporan Depot](depot-fraksi-2.md). Tahap berikut setelah penilaian adalah mesh game statis.
+
+### 2026-11-26, Codex — penilaian blockout Depot Fraksi 2
+- Sesudah persetujuan menara, [Depot](depot-fraksi-2.md) dibarisin bersama HQ, Pabrik Kendaraan, dan kedua robot. Bangunan berukuran 14,69 × 14,90 × 4,77 m dengan 2.284 segitiga. Jalur di atas pelataran lolos 15 uji sinar.
+- Sumber Blender dan tiga render tersedia. Langkah berikut setelah bentuk dan skala disetujui adalah detail Depot. Batch Fraksi 2 berisi delapan aset.
+
+### 2026-11-26, Codex — acuan camo Menara Pertahanan Fraksi 2
+- User menandai ada versi camo berbeda. Atlas yang tampil di render barisan tersimpan sebagai `menara-camo-base.png`. Gambar terkemas di `.blend` barisan masih berisi atlas cokelat berdasarkan SHA-256.
+- User mengonfirmasi versi camo piksel. `tower-defense-f2-bangkai-camo-piksel.blend` mengemas atlas itu dan bangkai 602 segitiga. Model masuk batch Fraksi 2 sebagai aset kedelapan. Verifikasi SHA-256 196 file dan pembukaan salinan Blender lulus. Ekspor Recoil dijadwalkan bersama batch. [Laporan](../../blender-assets/fraksi-2/tower-defense-f2-review/catatan-tower-f2.md#bangkai).
+
+### 2026-11-26, Codex — bangkai Menara Pertahanan Fraksi 2
+- User meminta Menara didahulukan. Bangkai dari geometri dan atlas menara hidup sudah tersedia di Blender. Satu mesh statis 602 segitiga, alas 4 × 4 m, tinggi 5,775 m, dengan atlas PBR gosong 1024².
+- Geometri dan kontrol model hidup cocok pada 13 pose. PBR bangkai memakai tujuh PNG. [Laporan dan render](../../blender-assets/fraksi-2/tower-defense-f2-review/catatan-tower-f2.md#bangkai). Tahap berikut setelah penilaian adalah menambahkan model hidup dan bangkai ke batch Fraksi 2.
+
+### 2026-11-26, Codex — Pabrik Kendaraan masuk batch Fraksi 2
+- User menyetujui bangkai. Model hidup 2.900 segitiga, bangkai 682 segitiga, atlas PNG, render dan laporan rig dikumpulkan di `.cache/kandidat/fraksi-2/batch-recoil/pabrik-kendaraan-f2/`.
+- [Batch Fraksi 2](batch-aset-fraksi-2.md) sekarang berisi 7 aset dan 173 file. SHA-256 semua salinan cocok. Sumber pabrik dibuka ulang di Blender dan gerak pintu diperiksa. Ekspor menunggu batch. Pekerjaan bangunan berikutnya adalah penilaian blockout Depot.
+
+### 2026-11-26, Codex — bangkai Pabrik Kendaraan Fraksi 2
+- Arahan lanjut dipakai untuk membuat bangkai dari atlas dan geometri model hidup. Satu mesh statis 682 segitiga, 23,52% dari model hidup. Atap jebol, ventilasi miring, dan dua bilah pintu roboh. Atlas gosong 1024².
+- File Blender membuka model hidup dan bangkai pada skala 1:1. [Laporan Pabrik Kendaraan](pabrik-kendaraan-fraksi-2.md). Tahap berikut setelah penilaian adalah mengumpulkan pabrik ke batch Fraksi 2.
+
+### 2026-11-26, Codex — atlas PBR Pabrik Kendaraan Fraksi 2
+- Mesh game disetujui lewat arahan lanjut. Atlas PBR 2048² selesai dengan sembilan PNG termasuk mask tim dan height 16-bit. Audit UV mencatat nol piksel bertumpuk.
+- Verifikasi 79 pose, sembilan sampel lampu, dan 21 frame jalur Heavy Tank lulus. Tiga warna tim dan demo produksi sudah dirender. [Laporan Pabrik Kendaraan](pabrik-kendaraan-fraksi-2.md). Langkah berikut setelah penilaian adalah membuat bangkai.
+
+### 2026-11-26, Codex — mesh game Pabrik Kendaraan Fraksi 2
+- Arahan lanjut dipakai untuk menggabungkan 81 mesh menjadi 17 bagian dengan total 2.900 segitiga. Badan, 15 bilah, dan lampu dicek pada 79 pose. Bukaan dan jalur Heavy Tank diuji ulang.
+- Demo dan render tiga warna tim tersedia di Blender. [Laporan Pabrik Kendaraan](pabrik-kendaraan-fraksi-2.md). Tahap berikut setelah penilaian adalah UV dan bake. Ekspor Recoil tetap menunggu batch.
+
+### 2026-11-26, Codex — detail dan rig Pabrik Kendaraan Fraksi 2
+- Blockout disetujui user. Detail hanggar dan rig pintu 15 bilah selesai dengan 2.900 segitiga. Lampu produksi menyala ketika garasi beroperasi di demo.
+- 74 pose pintu bebas benturan. Bukaan lolos 35 sinar dan jalur Heavy Tank di 21 frame. Demo Blender siap untuk penilaian. [Laporan Pabrik Kendaraan](pabrik-kendaraan-fraksi-2.md). Langkah berikut setelah disetujui: mesh game per bagian.
+
+### 2026-11-26, Codex — Pabrik Robot masuk batch, penilaian Pabrik Kendaraan
+- Arahan lanjut dipakai untuk mengumpulkan Pabrik Robot hidup dan bangkai. [Batch Fraksi 2](batch-aset-fraksi-2.md) berisi 6 aset dan 149 file yang dicocokkan SHA-256. Salinan `.blend` pabrik dibuka ulang dan dicek, 3.064 segitiga hidup dan 724 bangkai dengan atlas terkemas.
+- [Pabrik Kendaraan](pabrik-kendaraan-fraksi-2.md) tampil 1:1 bersama HQ, Pabrik Robot, dan Heavy Tank. Ukuran 15,630 × 15,685 × 7,370 m, 1.936 segitiga. Bukaan 6,48 × 4,61 m lolos 18 uji sinar sampai sebelum pintu statis. Langkah berikut setelah persetujuan bentuk dan skala adalah detail dan rig pintu.
+
+### 2026-11-26, Codex — bangkai Pabrik Robot Fraksi 2
+- Bangkai dibuat dari geometri dan atlas pabrik hidup yang sudah dibake. Satu mesh statis 724 segitiga, 23,63% dari model hidup. Bentang tengah atap runtuh, bilah pintu jatuh, dan lampu padam. Atlas 1024² gosong memakai UV yang sudah diaudit.
+- Sumber Blender membuka perbandingan hidup dan rusak 1:1. [Laporan Pabrik Robot](pabrik-robot-fraksi-2.md). Langkah berikut setelah disetujui: kumpulkan pabrik ke batch Fraksi 2. Ekspor Recoil menunggu batch.
+
+### 2026-11-26, Codex — atlas PBR Pabrik Robot Fraksi 2
+- Mesh game disetujui. Satu atlas PBR 2048² dibake dengan sembilan PNG, termasuk mask tim dan height 16-bit. Audit UV mencatat nol piksel tumpang tindih.
+- 63 pose dan uji sinar pintu tetap cocok. Kedua indikator diuji di 8 frame. Tekstur yang dipack cocok dengan PNG mentah dan tiga warna tim sudah dirender. [Laporan Pabrik Robot](pabrik-robot-fraksi-2.md).
+- Langkah berikut setelah penilaian: buat bangkai Pabrik Robot. Ekspor tetap menunggu batch Fraksi 2.
+
+### 2026-11-26, Codex — mesh game Pabrik Robot Fraksi 2
+- Atas arahan lanjut, 78 mesh digabung menjadi 12 bagian dengan total tetap 3.064 segitiga. Mesh badan, sembilan bilah pintu, serta indikator siaga dan produksi telah dicek pada 63 pose.
+- Pintu dan jalur produksi dicek dengan sinar pada kedua ujung pose buka dan tutup. Tiga warna tim serta pose robot keluar dirender dari Blender. [Laporan Pabrik Robot](pabrik-robot-fraksi-2.md).
+- Langkah berikut setelah penilaian: UV dan bake PBR. Ekspor masih dijadwalkan bersama batch aset Fraksi 2.
+
+### 2026-11-26, Codex — bangkai robot disetujui, detail dan rig Pabrik Robot
+- Sumber hidup, bangkai, atlas, dan bukti penilaian Infanteri dan Roket ditambahkan ke [batch Fraksi 2](batch-aset-fraksi-2.md). Total lima aset, 126 file. Ekspor bersama masih ditunda.
+- [Pabrik Robot](pabrik-robot-fraksi-2.md) dibarisin 1:1 dengan HQ, Infanteri, dan Roket. Ukuran 14,70 × 14,86 × 6,66 m dan 2.116 segitiga. Bukaan 4,50 × 3,65 m lolos 27 uji sinar sampai sebelum daun pintu statis.
+- User menyetujui blockout. Detail dan rig sembilan bilah selesai di Blender dengan 3.064 segitiga. Pose pintu diuji di 59 frame dan bukaan lolos 45 sinar. Demo menampilkan kedua robot keluar berdampingan. Langkah berikut setelah penilaian: mesh game per bagian. Data game belum disunting.
+
+### 2026-11-26, Codex — persiapan batch aset Fraksi 2
+- User menyetujui bangkai HQ dan meminta pengumpulan aset sebelum ekspor bersama. Scout Tank, Medium Tank, dan HQ dikumpulkan ke `.cache/kandidat/fraksi-2/batch-recoil/`.
+- Audit menghitung ulang segitiga GLB kedua tank dan mencocokkan SHA-256 86 file. HQ memuat model hidup 4.716 segitiga dan bangkai 1.152 segitiga dalam satu sumber Blender.
+- Langkah berikut saat batch dibuka untuk ekspor: konversi HQ, pakai ulang paket Scout dan Medium, lalu uji grafis di salinan Recoil. Status aset lain tercatat di [daftar batch](batch-aset-fraksi-2.md).
+
 ### 2026-11-25 (lanjutan), Claude: mode Deathmatch
 - Mode titik ditutup (keputusan user). Deathmatch: `gamedata/skenario.lua` (mode=hancur -> titik kosong, `titikAsli`), `perebutan_titik.lua` (GameRulesParam `mode_hancur`, `markas_hidup_<ally>`, `markas_awal_<ally>`), `LuaUI/hud.lua` (panel DEATHMATCH, hasil), `LuaUI/main.lua` (Play Again membawa mode), menu (tab mode, pratinjau tanpa titik).
 - AI: di Deathmatch semua tingkat memakai otak + `garis_depan.lua` (`sasaranBangunan`, `urusPerampok`). Bangunan bersenjata masuk peta panas. Regu dekat bangunan yang dikenal -> CMD.ATTACK; tujuan di depan bangunan; titik tunggu hanya di sel `lewat`.
 - Alat baru `tools/uji_menu.py` (screenshot menu lewat gl.SaveImage; LuaMenu tidak punya SendCommands).
 - Hasil Brutal vs Normal Deathmatch (bukit+sungai, dua sisi, seed 4–6): 7–3–2.
 - Langkah berikut: uji Easy/Hard dan 4v4 Verdant Ridge di Deathmatch.
+
+### 2026-11-25, Codex - skin kamuflase digital Fraksi 2
+
+- User menyetujui warna lebih tajam dan metalik pada Scout Tank serta Medium Tank. Atlas dan GLB kandidat di .cache/kandidat/fraksi-2/ sudah diperbarui.
+- Cek biner geometri, rig, dan bangkai lulus. Dua uji grafis Recoil selesai dengan tiga tim, gerak roda dan track, elevasi, serta bangkai. [Scout](scout-tank-fraksi-2.md) dan [Medium](medium-tank-fraksi-2.md).
+- Integrasi roster Fraksi 2 menunggu tahap berikutnya.
+
+### 2026-11-25, Codex — kandidat Medium Tank Fraksi 2
+
+- Ekspor Mode B dan uji grafis salinan Recoil selesai. GLB standar hidup 5.246 segitiga dan bangkai 1.118. GLB Recoil hidup 5.614 segitiga termasuk lima fase track per sisi.
+- Tiga warna tim, animasi roda dan track, soket moncong saat elevasi, serta feature bangkai terverifikasi. Paket di .cache/kandidat/fraksi-2/medium-tank/. [Laporan aset](medium-tank-fraksi-2.md).
+- Menunggu penilaian kandidat. Roster aktif, statistik, dan uji tembak menjadi tahap integrasi.
 
 ### 2026-11-25, Claude: AI Brutal garis depan (gaya C.R.A.I.G)
 - Riset: C.R.A.I.G (AI Lua Spring:1944, GPL v2) dibaca sebagai referensi lalu ditulis ulang di `LuaRules/ai/garis_depan.lua`: grid 256 elmo, peta panas daya tembak, wilayah/garis depan, perebut terpisah (berpasangan, maks 2 per titik), regu menuju titik (komitmen +0,6), MOVE saat < 450 elmo dari titik, barisan ±60 di titik. Takut di titik mati (profil `takutTitik` untuk menghidupkan).
@@ -128,6 +696,12 @@ Lihat `docs/tahapan.md`.
 - `tools/uji_ronde.py --batas-nyata` (4v4 dengan Brutal butuh 10–16 menit nyata per ronde).
 - Log debug per regu di `AI KEADAAN`: `regu=<sel>x<n>(in,near,idle,@pusat)` dan `semua/lepas/dalam`.
 - Langkah berikut: uji ulang peta kecil 24 ronde dan Brutal vs Hard, ukur fps 4v4, latih gaya (`tools/latih_ai.py`), lalu mode Saling Menghancurkan.
+
+### 2026-11-25, Codex - kandidat Scout Tank Fraksi 2
+
+- Bangkai disetujui user. Ekspor Mode B selesai di .cache/kandidat/fraksi-2/scout-tank/. Model hidup 3.686 segitiga, bangkai 774. Varian Recoil hidup menyimpan 5.094 segitiga dengan lima fase track per sisi.
+- Cek GLB dan uji grafis terisolasi Recoil lulus. Tiga warna tim, gerak roda dan fase track, soket mengikuti elevasi, serta feature bangkai diperiksa. [Laporan aset](scout-tank-fraksi-2.md).
+- Menunggu penilaian paket. Integrasi roster Fraksi 2 dan statistik masih menunggu keputusan user.
 
 ### 2026-11-24 (lanjutan 3), Claude: material markas + AI Brutal (setengah jalan, belum di-commit)
 - Selesai: markas 70% (`tools/impor_markas.py` SKALA, footprint 9×9), pelapukan tex1 bangunan (`tools/poles_material.py lapuk()`, asli di `.cache/tex1-asli/`), clamp fase track di `scripts/unit_fraksi1.lua` dan `scripts/medium_tank.lua` (error `sp_SetPieceVisibility` nil).

@@ -33,10 +33,9 @@ local function give(kind, x, z)
 end
 
 local function buildCorridor()
-    -- Depot 128 elmo dan Relay 64 elmo. Celah z=1600..1664 di pusat dinding x=704.
-    for z = 64, 1472, 128 do give("gudang", wallX, z) end
-    for z = 1728, 1984, 128 do give("gudang", wallX, z) end
-    give("tiang_relay", wallX, 1568)
+    -- Radar 64 elmo. Celah z=1600..1664 di pusat dinding x=704.
+    for z = 32, 1568, 64 do give("radar", wallX, z) end
+    for z = 1696, 2016, 64 do give("radar", wallX, z) end
 end
 
 local function checkCorridor()
@@ -114,9 +113,9 @@ preUpdate = function()
         local static = 0
         for _, id in ipairs(sp.GetTeamUnits(0)) do
             local name = UnitDefs[sp.GetUnitDefID(id)].name
-            if name == "gudang" or name == "tiang_relay" then static = static + 1 else units[#units + 1] = id end
+            if name == "radar" then static = static + 1 else units[#units + 1] = id end
         end
-        if #units ~= total or static ~= (corridor and 16 or 0) then
+        if #units ~= total or static ~= (corridor and Game.mapSizeZ / 64 - 1 or 0) then
             return finish(string.format("GAGAL jumlah awal=%d penghalang=%d", #units, static))
         end
         if corridor then

@@ -1,6 +1,6 @@
 local skenario = {
     startScript = "gamedata/skenario/hijau-start.txt",
-    radius = 88, detikRebut = 4, poinPerDetik = 1, targetSkor = 2400,
+    radius = 88,
     titik = {
         {nama = "A", x = 4096, z = 800},
         {nama = "B", x = 4096, z = 2200},

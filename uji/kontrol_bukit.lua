@@ -29,9 +29,12 @@ local function koridor()
     local function mulai()
         for _, sisi in ipairs({"utara", "selatan"}) do
             local function cermin(z) return sisi == "utara" and z or Game.mapSizeZ - z end
-            local depo = cermin(304)
-            assert(sp.TestBuildOrder(defs.gudang.id, 1024, sp.GetGroundHeight(1024, depo), depo, 1) > 0)
-            buat("gudang", 1024, depo)
+            for _, x in ipairs({992, 1056}) do
+                for _, z in ipairs({cermin(272), cermin(336)}) do
+                    assert(sp.TestBuildOrder(defs.radar.id, x, sp.GetGroundHeight(x, z), z, 1) > 0)
+                    buat("radar", x, z)
+                end
+            end
             for i, key in ipairs(jenis) do
                 local x, z = 575 + ((i - 1) % 2) * 60, cermin(355 + math.floor((i - 1) / 2) * 36)
                 local gx, gz = 1395 + ((i - 1) % 2) * 45, cermin(420 + math.floor((i - 1) / 2) * 45)
@@ -323,10 +326,9 @@ local function radar()
         if frame == 5 then
             local markas = sp.GetTeamUnitsByDefs(0, defs.inti_komando.id)[1]
             sp.SetUnitSensorRadius(markas, "los", 100)
-            local gardu = buat("gardu", 360, 545)
             pemindai = buat("radar", 405, 555)
             artileriUji = buat("artileri_ringan", 220, z)
-            for _, id in ipairs({gardu, pemindai, artileriUji}) do sp.SetUnitSensorRadius(id, "los", 0) end
+            for _, id in ipairs({pemindai, artileriUji}) do sp.SetUnitSensorRadius(id, "los", 0) end
             lawan = assert(sp.CreateUnit("medium_tank", x, sp.GetGroundHeight(x, z), z, 1, 1))
             sp.SetUnitHealth(lawan, {health = 1000})
             for _, id in ipairs({lawan, artileriUji}) do sp.GiveOrderToUnit(id, CMD.FIRE_STATE, {0}, 0) end

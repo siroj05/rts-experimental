@@ -23,6 +23,14 @@ VFS.Include("gamedata/unit/heavy_tank.lua")(units, weapons, movement)
 table.insert(fraksi.armor.berat, "heavy_tank")
 -- Fraksi 2: salinan def Fraksi 1 dengan model Fraksi 2 (gamedata/fraksi2.lua).
 local padananF2 = VFS.Include("gamedata/fraksi2.lua")(units, weapons, movement, fraksi.armor)
+local konverterBesi = VFS.Include("gamedata/unit/konverter_besi.lua")
+units.konverter_besi = konverterBesi(1)
+units.konverter_besi_f2 = konverterBesi(2)
+padananF2.konverter_besi_f2 = "konverter_besi"
+table.insert(units.robot_insinyur.buildOptions, "konverter_besi")
+table.insert(units.tank_insinyur_f2.buildOptions, "konverter_besi_f2")
+table.insert(fraksi.armor.bangunan, "konverter_besi")
+table.insert(fraksi.armor.bangunan, "konverter_besi_f2")
 
 local skenario = Spring.GetModOptions().skenario
 if skenario == "sungai" or skenario == "pinus" or skenario == "hijau" or skenario == "kapur" then

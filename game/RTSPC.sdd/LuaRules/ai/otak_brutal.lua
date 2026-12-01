@@ -139,20 +139,8 @@ function M.baru(c)
             end
         end
 
-        local a = c.aturan
-        local rk, rm = 0, 0
-        for _, t in ipairs(a.titik) do
-            local p = sp.GetGameRulesParam("titik_" .. t.nama .. "_pemilik") or -1
-            if p == sekutu then rk = rk + 1 elseif p >= 0 then rm = rm + 1 end
-        end
-        local skorKita = sp.GetGameRulesParam("titik_skor_" .. sekutu) or 0
-        local skorMusuh = sp.GetGameRulesParam("titik_skor_" .. (1 - sekutu)) or 0
-        local pps = a.poinPerDetik or 1
-        local tKita = rk > 0 and (a.targetSkor - skorKita) / (rk * pps) or math.huge
-        local tMusuh = rm > 0 and (a.targetSkor - skorMusuh) / (rm * pps) or math.huge
         awal = frame < (g.menitAwal or 2.5) * 60 * Game.gameSpeed
         if frame < 150 * Game.gameSpeed then mode = "ekspansi"
-        elseif tMusuh < tKita and (tMusuh < 300 or skorMusuh - skorKita > .12 * a.targetSkor) then mode = "nekat"
         elseif kekuatanKita > 1.6 * kekuatanMusuh and kekuatanKita > 1500 then mode = "tekan"
         else mode = "rebut" end
     end

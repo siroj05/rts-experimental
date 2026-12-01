@@ -27,7 +27,7 @@ local peran = {
     inti_komando = "Headquarters", pabrik_kendaraan = "Vehicle production",
     pabrik_robot = "Robot production",
     ekstraktor_besi = "Iron production", pompa_minyak = "Energy generation",
-    tiang_relay = "Power relay", gardu = "Local power supply", gudang = "Resource storage",
+    konverter_besi = "Energy to iron",
     radar = "Early warning", menara_pertahanan = "Ground defense",
 }
 -- Nama tipe kendaraan bernuansa militer Jerman (🟡 usulan Claude 2026-11-26, fiktif: bukan nama kendaraan sejarah
@@ -175,7 +175,7 @@ local function panelPos(lebar, tinggi)
         kiri = {x = 16, y = 14, w = 244, h = 144},
         tengah = {x = 270, y = 14, w = w - 576, h = 144},
         kanan = {x = w - 296, y = 14, w = 280, h = 144},
-        skor = {x = (w - 494) / 2, y = h - 100, w = 494, h = 84},
+        pertandingan = {x = (w - 494) / 2, y = h - 100, w = 494, h = 84},
         peta = {x = w - 139 + (111 - petaW) / 2, y = 26 + (111 - petaH) / 2, w = petaW, h = petaH},
     }
     local m = layout.peta
@@ -322,8 +322,8 @@ local function rentangSenjata(def)
 end
 
 local function bacasumber(tim, resource)
-    local stok, muat, pull, masuk, keluar = sp.GetTeamResources(tim, resource)
-    return {stok = stok or 0, muat = muat or 0, net = (masuk or 0) - (keluar or 0),
+    local stok, _, pull, masuk, keluar = sp.GetTeamResources(tim, resource)
+    return {stok = stok or 0, net = (masuk or 0) - (keluar or 0),
         perlu = math.max(0, (pull or 0) - (masuk or 0))}
 end
 
@@ -502,10 +502,7 @@ local function gambarPilihan(r, mx, my)
         bar(x + 83, y + 33, 132, 6, data.hp / math.max(1, data.maks),
             data.hp < data.maks * 0.35 and warna.merah or warna.sehat)
         local rentang = rentangSenjata(def)
-        local daya = sp.GetUnitRulesParam(data.unit, "daya_fraksi1")
-        if daya == 0 then teks("No power", x + 83, y + 16, 11, warna.besi)
-        elseif rentang then teks(rentang, x + 83, y + 16, 11, warna.aksen, nil, 132)
-        elseif daya == 1 then teks("Powered", x + 83, y + 16, 11, warna.aksen) end
+        if rentang then teks(rentang, x + 83, y + 16, 11, warna.aksen, nil, 132) end
         return
     end
 
@@ -557,7 +554,7 @@ local function gambarTombol(r, mx, my)
     kotak(x, y + 106, w, 1, warna.bingkai)
 
     local list = (tab == "bangun") and data.bangun or data.perintah
-    local dua = #list > 7
+    local dua = #list > 7 or (tab == "bangun" and #list * 104 + (#list - 1) * 4 > w)
     local kolom = dua and math.ceil(#list / 2) or math.max(1, #list)
     local _, cmdAktif = sp.GetActiveCommand()
     for i, item in ipairs(list) do
@@ -643,8 +640,6 @@ local function gambarStok(dataStok, nama, x, y, w, c)
     judul(nama, x + 9, y + 35, 13, c)
     teks(laju(dataStok.net), x + w - 7, y + 36, 10, dataStok.net < 0 and warna.merah or warna.sehat, "r")
     judul(angka(dataStok.stok), x + 9, y + 15, 18)
-    teks("/ " .. angka(dataStok.muat), x + w - 7, y + 17, 10, warna.redup, "r")
-    bar(x + 7, y + 6, w - 14, 4, dataStok.stok / math.max(1, dataStok.muat), c)
 end
 
 local function gambarKanan(r)
@@ -659,8 +654,8 @@ local function gambarKanan(r)
     kotak(m.x, m.y, m.w, m.h, warna.gelap)
 end
 
--- Deathmatch (mode_hancur): jumlah Command Core tersisa per kubu, tanpa titik dan skor.
-local function gambarDeathmatch(r, warnaTim)
+local function gambarDeathmatch(r, ekonomi, warnaTim)
+    panel(r)
     local x, y, w = r.x, r.y, r.w
     local tengah = x + w * .5
     local detik = math.floor(sp.GetGameFrame() / Game.gameSpeed)
@@ -668,45 +663,18 @@ local function gambarDeathmatch(r, warnaTim)
     teks(string.format("%02d:%02d", math.floor(detik / 60), detik % 60), tengah, y + 46, 11, warna.redup, "c")
     for tim = 0, 1 do
         local c = warnaTim[tim]
-        local hidup = sp.GetGameRulesParam("markas_hidup_" .. tim) or 0
-        local awal = math.max(1, sp.GetGameRulesParam("markas_awal_" .. tim) or 1)
+        local hidup = sp.GetGameRulesParam("deathmatch_sisa_" .. tim) or 0
+        local awal = math.max(1, sp.GetGameRulesParam("deathmatch_awal_" .. tim) or 1)
         local kiri = tim == 0 and x + 13 or x + w - 127
         judul(tim == 0 and "BLUE" or "RED", kiri + 57, y + 66, 11, c, "c")
-        judul(string.format("%d / %d", hidup, awal), kiri + 57, y + 45, 21, warna.putih, "c")
-        bar(kiri, y + 38, 114, 3, hidup / awal, c)
+        judul(ekonomi and string.format("%d / %d", hidup, awal) or tostring(hidup), kiri + 57, y + 45, 21, warna.putih, "c")
+        bar(kiri, y + 38, 114, 3, math.min(1, hidup / awal), c)
     end
-    teks("Destroy every enemy Command Core", tengah, y + 15, 11, warna.redup, "c")
+    teks(ekonomi and "Destroy every enemy Command Core" or "Eliminate every enemy unit",
+        tengah, y + 15, 11, warna.redup, "c")
 end
 
-local function gambarSkor(r, aturan, status, warnaTim)
-    panel(r)
-    if sp.GetGameRulesParam("mode_hancur") == 1 then return gambarDeathmatch(r, warnaTim) end
-    local x, y, w = r.x, r.y, r.w
-    local tengah = x + w * .5
-    local detik = math.floor(sp.GetGameFrame() / Game.gameSpeed)
-    judul("CONTROL POINTS", tengah, y + 62, 13, warna.putih, "c")
-    teks(string.format("%02d:%02d · %s points", math.floor(detik / 60), detik % 60, angka(aturan.targetSkor)),
-        tengah, y + 46, 11, warna.redup, "c")
-    for tim = 0, 1 do
-        local c = warnaTim[tim]
-        local skor = sp.GetGameRulesParam("titik_skor_" .. tim) or 0
-        local awal = tim == 0 and x + 13 or x + w - 127
-        judul(tim == 0 and "BLUE" or "RED", awal + 57, y + 66, 11, c, "c")
-        judul(angka(skor), awal + 57, y + 45, 21, warna.putih, "c")
-        bar(awal, y + 38, 114, 3, math.min(1, skor / aturan.targetSkor), c)
-    end
-    local chip = (w - 31 - 3 * 7) / 4
-    for i, t in ipairs(aturan.titik) do
-        local bx = x + 15 + (i - 1) * (chip + 7)
-        local c, label, nilai = status(t)
-        kotak(bx, y + 9, chip, 22, warna.lapis)
-        if nilai > 0 then bar(bx, y + 9, chip, 2, nilai, c) end
-        judul(t.nama, bx + 8, y + 14, 14, c)
-        teks(label, bx + 25, y + 15, 10, warna.putih, nil, chip - 30)
-    end
-end
-
-local function gambarHasil(hasil, warnaTim, w, h)
+local function gambarHasil(hasil, ekonomi, warnaTim, w, h)
     layout.hasil = nil
     if not hasil or hasil == -1 then return end
     local x, y = w * .5 - 180, h * .54 - 71
@@ -714,16 +682,11 @@ local function gambarHasil(hasil, warnaTim, w, h)
     layout.hasil = r
     panel(r)
     local caption = hasil == -2 and "Match drawn" or (hasil == 0 and "Blue wins" or "Red wins")
-    local a = sp.GetGameRulesParam("titik_skor_0") or 0
-    local b = sp.GetGameRulesParam("titik_skor_1") or 0
+    local a = sp.GetGameRulesParam("deathmatch_sisa_0") or 0
+    local b = sp.GetGameRulesParam("deathmatch_sisa_1") or 0
     judul(caption, x + 180, y + 103, 30, warnaTim[hasil] or warna.putih, "c")
-    if sp.GetGameRulesParam("mode_hancur") == 1 then
-        a = sp.GetGameRulesParam("markas_hidup_0") or 0
-        b = sp.GetGameRulesParam("markas_hidup_1") or 0
-        teks("Command Cores left  Blue " .. a .. "  /  " .. b .. " Red", x + 180, y + 77, 15, warna.redup, "c")
-    else
-        teks("Blue  " .. angka(a) .. "   /   " .. angka(b) .. "  Red", x + 180, y + 77, 15, warna.redup, "c")
-    end
+    local label = ekonomi and "Command Cores left" or "Units left"
+    teks(string.format("%s  Blue %d  /  %d Red", label, a, b), x + 180, y + 77, 15, warna.redup, "c")
     if mulaiUlang then
         local bx = kembaliMenu and x + 23 or x + 111
         sudut(bx, y + 22, 138, 34, 4, warna.aksen)
@@ -785,7 +748,7 @@ local function infoKartu(def, hit, lebarLayar)
     end
 end
 
-function hud.Draw(lebar, tinggi, aturan, status, warnaTim)
+function hud.Draw(lebar, tinggi, ekonomi, warnaTim)
     if not aktif or not data or sp.IsGUIHidden() then return end
     panelPos(lebar, tinggi)
     local s = layout.skala
@@ -796,18 +759,11 @@ function hud.Draw(lebar, tinggi, aturan, status, warnaTim)
     gambarPilihan(layout.kiri, mx, my)
     gambarTombol(layout.tengah, mx, my)
     gambarKanan(layout.kanan)
-    gambarSkor(layout.skor, aturan, status, warnaTim)
+    gambarDeathmatch(layout.pertandingan, ekonomi, warnaTim)
     gl.Color(1, 1, 1, 1)
     gl.DrawMiniMap()
 
-    local m = layout.peta
-    for _, titik in ipairs(aturan.titik) do
-        local x = m.x + titik.x / Game.mapSizeX * m.w
-        local y = m.y + (1 - titik.z / Game.mapSizeZ) * m.h
-        kotak(x - 6, y - 6, 12, 12, warna.gelap)
-        judul(titik.nama, x, y - 3.5, 10, status(titik), "c")
-    end
-    gambarHasil(sp.GetGameRulesParam("titik_pemenang"), warnaTim, lebar / s, tinggi / s)
+    gambarHasil(sp.GetGameRulesParam("deathmatch_pemenang"), ekonomi, warnaTim, lebar / s, tinggi / s)
     gambarPesan()
     gl.Color(1, 1, 1, 1)
 
@@ -840,7 +796,7 @@ function hud.IsAbove(x, y)
     x, y = x / layout.skala, y / layout.skala
     if layout.hasil and dalam(layout.hasil, x, y) then return true end
     return not dalam(layout.peta, x, y) and (dalam(layout.kiri, x, y)
-        or (data.unit and dalam(layout.tengah, x, y)) or dalam(layout.kanan, x, y) or dalam(layout.skor, x, y))
+        or (data.unit and dalam(layout.tengah, x, y)) or dalam(layout.kanan, x, y) or dalam(layout.pertandingan, x, y))
 end
 
 function hud.MousePress(x, y, button)

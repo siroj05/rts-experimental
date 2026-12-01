@@ -13,31 +13,50 @@
 -- Perbandingan def lintas fraksi (bug 2026-11-28): AI F1 tidak mengenali HQ/pabrik F2 karena membandingkan dengan def
 -- fraksinya sendiri. sama(a, b) benar kalau kedua def berpadanan (gamedata/fraksi.lua).
 local dasarDef = VFS.Include("gamedata/fraksi.lua").dasar
+local GerakBaru = VFS.Include("LuaRules/ai/gerak_regu.lua")
+local FormasiTembak = VFS.Include("LuaRules/ai/formasi_tembak.lua")
+local Pengepungan = VFS.Include("LuaRules/ai/pengepungan.lua")
 local function sama(a, b) return a ~= nil and b ~= nil and dasarDef[a] == dasarDef[b] end
 local sp = Spring
 local M = {}
 local S = 256
--- Rencana serbu markas per kubu (allyTeam), dipakai bersama semua AI sekutu dalam gadget yang sama.
-local rencanaKubu = {}
 
 function M.baru(c)
     -- c: {tim, tingkat, aturan, otak, pengintai, artileri, lontar, bx, bz (diisi Mulai), sekutu}
     local nx, nz = math.ceil(Game.mapSizeX / S), math.ceil(Game.mapSizeZ / S)
     local lewat
-    local panasKita, panasMusuh, wilayah, relevan = {}, {}, {}, {}
+    local panasKita, panasMusuh, panasGerak, wilayah, relevan = {}, {}, {}, {}, {}
     local depan = {} -- daftar {k, i, j, ni, nj}
     local perebut, tujuanRebut = {}, {}
     local tujuanUnit = {}
     local sekutu, bx, bz
     local hancur = c.aturan.mode == "hancur"
+    local tugasRegu = hancur and sp.GetModOptions().ai_regu ~= "0"
+    local reguUnit, nomorRegu, sejakSiap, gabungTerakhir = {}, 0, nil, -999
+    local siapX, siapZ, arahX, arahZ
+    local unitIntai, mulaiIntai
     local markasMusuh = {} -- Deathmatch: posisi awal markas musuh {x, z, t, hilang}
     local o = {}
+    local rencanaMarkas = {fase = "siap", anggota = {}}
+    local posisiTembak, bidikUnit, bidikAktif = {}, {}, {}
+    local jumlahFormasi, jumlahSlotTembak, mulaiSerbu, batalKumpul = 0, 0, 0, 0
+    local jalurSerbu, cekJalur, sasaranArtileri = nil, 0, {}
+    local bukaJalur, gantiJalur, gantiMarkas, tugasArtileri, gerakRaid = 0, 0, 0, 0, 0
 
     local function idx(i, j) return j * nx + i end
     local function pusat(i, j) return (i + .5) * S, (j + .5) * S end
     local function sel(x, z)
         return math.max(0, math.min(nx - 1, math.floor(x / S))), math.max(0, math.min(nz - 1, math.floor(z / S)))
     end
+    local function panas(x, z) return panasMusuh[idx(sel(x, z))] or 0 end
+    local function terlihat(u)
+        local los = sp.GetUnitLosState(u, sekutu, false)
+        return los and (los.los or los.radar)
+    end
+    local gerak = tugasRegu and GerakBaru(panas)
+    local kepung = tugasRegu and Pengepungan.baru(panas,
+        function(x, z) return panasGerak[idx(sel(x, z))] or 0 end, terlihat, c.lontar.jarakMin)
+
     local function nilaiUnit(u, def)
         local hp, maks = sp.GetUnitHealth(u)
         return UnitDefs[def].metalCost * ((hp and maks and maks > 0) and hp / maks or 1)
@@ -86,7 +105,7 @@ function M.baru(c)
     -- Peta panas, wilayah, garis depan, nilai strategis. Dipanggil tiap 2 detik.
     function o.Amati(frame)
         if not lewat then siapkanGrid() end
-        panasKita, panasMusuh = {}, {}
+        panasKita, panasMusuh, panasGerak = {}, {}, {}
         local pengaruhKita, pengaruhMusuh = {}, {}
         for _, t in ipairs(sp.GetTeamList()) do
             if sp.AreTeamsAllied(t, c.tim) then
@@ -107,15 +126,18 @@ function M.baru(c)
         for _, m in pairs(ingat) do
             if frame - m.f < 30 * Game.gameSpeed then
                 local r = jangkau(m.def or UnitDefNames.medium_tank.id)
-                sebar(panasMusuh, m.x, m.z, m.n, r)
+                sebar(panasGerak, m.x, m.z, m.n, r)
                 sebar(pengaruhMusuh, m.x, m.z, m.n, r)
             end
         end
+        for k, n in pairs(panasGerak) do panasMusuh[k] = n end
         for _, b in pairs(bangunan) do
             sebar(pengaruhMusuh, b.x, b.z, 300, 520)
             -- Bangunan bersenjata (menara pertahanan) ikut peta panas: regu kecil tidak bunuh diri ke pangkalan.
             local ud = UnitDefs[b.def]
-            if ud.weapons and #ud.weapons > 0 then sebar(panasMusuh, b.x, b.z, ud.metalCost * 3, jangkau(b.def)) end
+            if not b.dibangun and ud.weapons and #ud.weapons > 0 then
+                sebar(panasMusuh, b.x, b.z, ud.metalCost * 3, jangkau(b.def))
+            end
         end
         -- Markas awal musuh dicoret kalau posisinya terlihat dan tidak ada markas di ingatan dekat situ.
         for _, m in ipairs(markasMusuh) do
@@ -270,6 +292,63 @@ function M.baru(c)
         return true
     end
 
+    local function titikSiap()
+        if siapX then return siapX, siapZ end
+        local arah, dekat
+        for _, m in ipairs(markasMusuh) do
+            local d = (m.x - bx)^2 + (m.z - bz)^2
+            if not dekat or d < dekat then arah, dekat = m, d end
+        end
+        local panjang = math.max(1, math.sqrt(dekat or 1))
+        arahX, arahZ = arah and (arah.x - bx) / panjang or 1, arah and (arah.z - bz) / panjang or 0
+        for _, d in ipairs({400, 260, 540, -260}) do
+            local x, z = bx + arahX * d, bz + arahZ * d
+            if x > 80 and z > 80 and x < Game.mapSizeX - 80 and z < Game.mapSizeZ - 80 and lewat[idx(sel(x, z))] then
+                siapX, siapZ = x, z
+                return x, z
+            end
+        end
+        siapX, siapZ = pusat(sel(bx, bz))
+        return siapX, siapZ
+    end
+
+    local function perintahPosisi(u, cmd, x, z, kunci)
+        local lama = tujuanUnit[u]
+        if lama and lama.k == kunci then
+            if sp.GetUnitCommandCount(u) > 0 then return end
+            local ux, _, uz = sp.GetUnitPosition(u)
+            if (ux - x)^2 + (uz - z)^2 < 48^2 then return end
+        end
+        sp.GiveOrderToUnit(u, cmd, {x, sp.GetGroundHeight(x, z), z}, 0)
+        tujuanUnit[u] = {k = kunci, cmd = cmd}
+    end
+
+    local sudahDiintai = {}
+    local function urusPengintai(u, frame)
+        local x, _, z = sp.GetUnitPosition(u)
+        local kuat = nilaiUnit(u, sp.GetUnitDefID(u))
+        local sasaran, skor
+        for i, l in ipairs(c.aturan.ladang or {}) do
+            local lx, lz = l[1], l[2]
+            local d = (x - lx)^2 + (z - lz)^2
+            if d < 225^2 then sudahDiintai[i] = frame end
+            local panas = panasMusuh[idx(sel(lx, lz))] or 0
+            if (not sudahDiintai[i] or frame - sudahDiintai[i] >= 75 * Game.gameSpeed)
+                and panas < kuat and lewat[idx(sel(lx, lz))]
+                and not sp.IsPosInLos(lx, sp.GetGroundHeight(lx, lz), lz, sekutu) then
+                local nilai = d + panas * 20000
+                if not skor or nilai < skor then sasaran, skor = i, nilai end
+            end
+        end
+        if sasaran then
+            local l = c.aturan.ladang[sasaran]
+            perintahPosisi(u, CMD.MOVE, l[1], l[2], "intai" .. sasaran)
+        else
+            local rx, rz = titikSiap()
+            perintahPosisi(u, CMD.MOVE, rx, rz, "intaiSiap")
+        end
+    end
+
     -- Ladang besi di luar separuh sendiri tanpa ekstraktor sendiri/sekutu dan tanpa bangunan musuh yang diingat.
     local ladangCache, ladangFrame = {}, -999
     local function ladangKosong()
@@ -314,6 +393,29 @@ function M.baru(c)
     end
 
     local ladangSejak, ladangLarang = {}, {}
+    local function sasaranTempur(x, z, kuat, frame)
+        local ingat = c.otak.Ingatan()
+        local sasaran, id, skor
+        for u, m in pairs(ingat) do
+            local d = (m.x - x)^2 + (m.z - z)^2
+            local k = idx(sel(m.x, m.z))
+            if frame - m.f < 5 * Game.gameSpeed and not m.radar and d < 850^2 and lewat[k] then
+                local panas = panasMusuh[k] or 0
+                local biaya = d + panas * 300
+                if panas <= kuat * 1.2 and (not skor or biaya < skor or (biaya == skor and u < id)) then
+                    sasaran, id, skor = m, u, biaya
+                end
+            end
+        end
+        if not sasaran then return end
+        local dx, dz = sasaran.x - x, sasaran.z - z
+        local p = math.max(1, math.sqrt(dx * dx + dz * dz))
+        local ni, nj = dx / p, dz / p
+        local depan = math.min(p, 160)
+        local i, j = sel(sasaran.x, sasaran.z)
+        return sasaran.x - ni * depan, sasaran.z - nj * depan, ni, nj, string.format("musuh%d:%d:%d", id, i, j), id
+    end
+
     local function sasaranBangunan(x, z, kuat, dituju, lamaKunci)
         local _, bangunan = c.otak.Ingatan()
         local tekan = c.otak.Mode() == "tekan"
@@ -345,7 +447,9 @@ function M.baru(c)
         for _, k in ipairs(calon) do
             k.kunci = string.format("%d:%d", sel(k.x, k.z))
             local d = math.sqrt((k.x - x)^2 + (k.z - z)^2)
-            local s = k.w * 1500 / (d + 1500) - (dituju[k.kunci] or 0) * .1 + (k.kunci == lamaKunci and .6 or 0)
+            local ancaman = math.min(2, panas(k.x, k.z) / math.max(180, kuat))
+            local s = k.w * 1500 / (d + 1500) - (dituju[k.kunci] or 0) * .1
+                - ancaman * .65 + (k.kunci == lamaKunci and .25 or 0)
             if not skor or s > skor then terbaik, skor = k, s end
         end
         if not terbaik then return nil end
@@ -393,18 +497,29 @@ function M.baru(c)
 
     -- Deathmatch: perebut menjadi perampok. Sasaran: ekstraktor/pompa musuh yang diingat dengan panas musuh rendah
     -- (paling banyak 2 perampok per sasaran); kalau tidak ada, mengintai posisi markas musuh yang belum terlihat.
-    local function urusPerampok(unit)
-        local x, _, z = sp.GetUnitPosition(unit)
+    local function urusPerampok(anggota, kunciRegu)
+        local x, z, kuat = 0, 0, 0
+        for _, u in ipairs(anggota) do
+            local ux, _, uz = sp.GetUnitPosition(u)
+            x, z = x + ux, z + uz
+            kuat = kuat + nilaiUnit(u, sp.GetUnitDefID(u))
+        end
+        x, z = x / #anggota, z / #anggota
+        if tugasRegu and panas(x, z) > kuat * 1.3 then
+            local rx, rz = titikSiap()
+            for _, u in ipairs(anggota) do perintahPosisi(u, CMD.MOVE, rx, rz, "raidMundur") end
+            return
+        end
         local _, bangunan, pekerja = c.otak.Ingatan()
         -- Serangan ganggu (keputusan user 2026-11-26: "menghancurkan mineral musuh atau menghambat pembangunan musuh").
         -- Faktor jarak (kecil = didahulukan): bangunan musuh yang masih dibangun .15, insinyur musuh .2, ekstraktor .25,
-        -- pompa 1, lainnya tidak. Hanya sasaran dengan panas musuh < 300, paling banyak 2 perampok per sasaran.
+        -- pompa 1, lainnya tidak. Satu regu per sasaran dengan ancaman di bawah kekuatan regu.
         local terbaik, d0, tb
         local function nilai(u, b, faktor)
-            if (tujuanRebut[u] or 0) >= 2 then return end
-            if (panasMusuh[idx(sel(b.x, b.z))] or 0) >= 300 then return end
-            local d = ((b.x - x)^2 + (b.z - z)^2) * faktor
-            if not d0 or d < d0 then terbaik, d0, tb = u, d, b end
+            local ancaman = panas(b.x, b.z)
+            if tujuanRebut[u] or ancaman >= kuat * .85 then return end
+            local d = ((b.x - x)^2 + (b.z - z)^2) * faktor * (1 + ancaman / math.max(kuat, 1))
+            if not d0 or d < d0 or (d == d0 and u < terbaik) then terbaik, d0, tb = u, d, b end
         end
         for u, b in pairs(bangunan) do
             if b.dibangun then nilai(u, b, .15)
@@ -429,14 +544,28 @@ function M.baru(c)
         end
         if not tx then
             for i, m in ipairs(markasMusuh) do
-                if not m.hilang and not tx then tx, tz, kunci = m.x, m.z, "i" .. i end
+                if not m.hilang and not tx and panas(m.x, m.z) < kuat * .7 then
+                    tx, tz, kunci = m.x, m.z, "i" .. i
+                end
             end
         end
-        if not tx then return end
-        local lama = tujuanUnit[unit]
-        if not lama or lama.k ~= kunci or sp.GetUnitCommandCount(unit) == 0 then
-            sp.GiveOrderToUnit(unit, CMD.FIGHT, {tx, sp.GetGroundHeight(tx, tz), tz}, 0)
-            tujuanUnit[unit] = {k = kunci}
+        if not tx then
+            tx, tz = titikSiap()
+            kunci = "raidSiap"
+        end
+        if gerak then
+            local ketua, ax, az = gerak.kompak(kunciRegu, anggota, tx, tz, kuat, true)
+            if not ax then ax, az = gerak.belokan(kunciRegu, ketua, x, z, tx, tz, kuat) end
+            if ax then tx, tz, kunci = ax, az, kunci .. ":" .. math.floor(ax / 96) .. ":" .. math.floor(az / 96) end
+        end
+        local dx, dz = tx - x, tz - z
+        local p = math.max(1, math.sqrt(dx * dx + dz * dz))
+        for i, u in ipairs(anggota) do
+            local sisi = (i - (#anggota + 1) * .5) * 48
+            local px, pz = tx - dz / p * sisi, tz + dx / p * sisi
+            if not lewat[idx(sel(px, pz))] then px, pz = tx, tz end
+            if i == 1 and #anggota > 1 and (not tujuanUnit[u] or tujuanUnit[u].k ~= kunci) then gerakRaid = gerakRaid + 1 end
+            perintahPosisi(u, CMD.FIGHT, px, pz, kunci)
         end
     end
 
@@ -471,10 +600,10 @@ function M.baru(c)
     end
 
     -- Mode serang Deathmatch (keputusan user 2026-11-26: AI memutuskan kapan menyerang dalam grup atau acak/ganggu).
-    -- - grup: kekuatan kita >= 1,15x musuh yang diingat, atau mode tekan. Perampok = profil `perebut`.
+    -- - grup: kekuatan kita >= 1,15x musuh yang diingat, atau mode tekan. Raid kecil sesuai profil.
     -- - ganggu: kita < 0,85x musuh, atau tentara utama musuh (gugus terbesar, terlihat/radar) sedang di separuh peta
-    --   kita sehingga ekonominya terbuka. Sampai separuh unit cepat menjadi perampok yang menyebar ke tambang,
-    --   insinyur, dan bangunan musuh yang sedang dibangun; regu utama bertahan.
+    --   kita sehingga ekonominya terbuka. Unit cepat menyerang tambang, insinyur, dan bangunan yang sedang dibangun.
+    --   Profil membatasi waktu dan ukuran raid agar regu utama tetap punya cukup pasukan.
     -- Rencana dari radar: gugus musuh (kontak radar maupun terlihat) bernilai >= 250 di separuh kita = peringatan dini,
     -- regu dalam 1500 elmo bergerak mencegat sebelum bangunan diserang.
     local cepat = {}
@@ -517,11 +646,11 @@ function M.baru(c)
             sp.Echo(string.format("AI tim %d: mode serang %s (kita %.0f, musuh %.0f%s)", c.tim, baru, kita, musuh,
                 musuhKeluar and ", tentara musuh di wilayah kita" or ""))
         end
-        local kuota = c.tingkat.perebut or 4
-        if modeSerang == "ganggu" then
-            local nCepat = 0
-            for _, u in ipairs(pasukan) do if cepat[sp.GetUnitDefID(u)] then nCepat = nCepat + 1 end end
-            kuota = math.max(kuota, math.floor(nCepat * .5))
+        local kuota = 0
+        if frame >= c.tingkat.raidMulai * Game.gameSpeed and #pasukan >= c.tingkat.raidMinPasukan then
+            local batas = modeSerang == "ganggu" and c.tingkat.raidMaks or c.tingkat.raidRegu
+            local porsi = modeSerang == "ganggu" and .5 or .3
+            kuota = math.min(batas, math.max(1, math.floor(#pasukan * porsi)))
         end
         return kuota, peringatan and {x = peringatan.x, z = peringatan.z}
     end
@@ -529,22 +658,16 @@ function M.baru(c)
     function o.Panas(x, z) return panasMusuh[idx(sel(x, z))] or 0 end
 
     function o.Hancur(unit)
+        if gerak then gerak.lepas(unit) end
+        bidikUnit[unit] = nil
         perebut[unit], tujuanUnit[unit] = nil, nil
+        reguUnit[unit] = nil
+        if kepung then kepung.hapus(unit) end
+        sasaranArtileri[unit] = nil
+        if jalurSerbu and jalurSerbu.blok == unit then cekJalur = 0 end
     end
 
-    -- pasukan: unit tempur yang sudah dilepas (tidak sedang mundur). bela: {x, z} bangunan diserang (berbobot).
-    -- ===== Rencana serbu markas (Deathmatch) =====
-    -- User 2026-11-28 (✅): "cek referrensi biar AI punya rencana nyerang base". Pola dari CircuitAI (BARb,
-    -- src/circuit/module/MilitaryManager.cpp dan task/fighter/AttackTask.cpp, dibaca sebagai referensi): regu serang
-    -- minimal 8 unit, kumpul ulang dengan batas 60 detik, sasaran = kelompok musuh yang paling lemah dibobot jarak,
-    -- kekuatan regu dibandingkan pengaruh musuh di sasaran. 🟡 Tambahan sendiri karena CircuitAI tidak menjamin
-    -- serbuan ke markas:
-    -- - Eskalasi waktu: syarat kekuatan kubu / panas pertahanan markas sasaran turun dari 1,6 (menit 8) ke 0,7
-    --   (menit 26), jadi kubu yang imbang tetap menyerbu.
-    -- - Koordinasi: semua AI satu kubu memakai satu rencana (rencanaKubu[allyTeam]); 80% pasukan tempur tiap tim ikut.
-    -- - Fase: siap -> kumpul (titik ±1 km di depan markas sasaran; serbu saat 70% hadir atau 60 detik) -> serbu
-    --   (CMD.ATTACK ke HQ, tanpa takut dan tanpa tahan garis) -> pulih 60 detik kalau kekuatan < 40%.
---   Batas kumpul mengikuti jarak tempuh (60-240 detik).
+    -- Intel memakai LOS dan radar sekutu. Regu serta kesiapan serbu dihitung per tim.
     local MENIT = 60 * Game.gameSpeed
     local function panasDi(x, z, r)
         local n = 0
@@ -552,20 +675,6 @@ function M.baru(c)
         local i1, j1 = sel(x + r, z + r)
         for j = j0, j1 do for i = i0, i1 do n = n + (panasMusuh[idx(i, j)] or 0) end end
         return n
-    end
-    local function kekuatanKubu()
-        local n, jumlah = 0, 0
-        for _, t in ipairs(sp.GetTeamList()) do
-            if sp.AreTeamsAllied(t, c.tim) then
-                for _, u in ipairs(sp.GetTeamUnits(t)) do
-                    local def = sp.GetUnitDefID(u)
-                    if c.tempurSet[def] and not sp.GetUnitIsBeingBuilt(u) then
-                        n, jumlah = n + nilaiUnit(u, def), jumlah + 1
-                    end
-                end
-            end
-        end
-        return n, jumlah
     end
     local function markasHidup(r)
         if r.unit then return sp.ValidUnitID(r.unit) and not sp.GetUnitIsDead(r.unit) end
@@ -575,7 +684,7 @@ function M.baru(c)
         return false
     end
     -- Markas musuh paling lemah dan dekat: HQ yang diingat, atau posisi awal markas yang belum dicoret.
-    local function pilihMarkas()
+    local function pilihMarkas(px, pz, lama)
         local _, bangunan = c.otak.Ingatan()
         local calon = {}
         for u, b in pairs(bangunan) do
@@ -590,87 +699,201 @@ function M.baru(c)
         end
         local terbaik, skor
         for _, k in ipairs(calon) do
-            local d = math.sqrt((k.x - bx)^2 + (k.z - bz)^2)
-            local s = d + 2 * panasDi(k.x, k.z, 2 * S)
-            if not skor or s < skor then terbaik, skor = k, s end
+            local d = math.sqrt((k.x - px)^2 + (k.z - pz)^2)
+            local s = d + .45 * panasDi(k.x, k.z, 2 * S)
+            if lama and lama.x and (k.x - lama.x)^2 + (k.z - lama.z)^2 < 180^2 then
+                s = s + (lama.fase == "siap" and lama.gagal and 700 or -360)
+            end
+            if not skor or s < skor or (s == skor and (k.x < terbaik.x or (k.x == terbaik.x and k.z < terbaik.z))) then
+                terbaik, skor = k, s
+            end
         end
         return terbaik
     end
-    local function titikKumpul(t)
-        local dx, dz = t.x - bx, t.z - bz
-        local p = math.max(1, math.sqrt(dx * dx + dz * dz))
-        for _, mundur in ipairs({1000, 1200, 800, 1400, 600}) do
-            local m = math.min(mundur, p * .6)
-            local x, z = t.x - dx / p * m, t.z - dz / p * m
-            if lewat[idx(sel(x, z))] then return x, z end
+    local function titikKumpul(anggota)
+        local x, z = 0, 0
+        for _, u in ipairs(anggota) do
+            local ux, _, uz = sp.GetUnitPosition(u)
+            x, z = x + ux, z + uz
         end
-        local m = math.min(1000, p * .6)
-        return t.x - dx / p * m, t.z - dz / p * m
+        x, z = x / #anggota, z / #anggota
+        local ax, az, terbaik
+        for _, u in ipairs(anggota) do
+            local ux, _, uz = sp.GetUnitPosition(u)
+            local d = (x - ux)^2 + (z - uz)^2 + 800 * (panasMusuh[idx(sel(ux, uz))] or 0)
+            if not terbaik or d < terbaik then ax, az, terbaik = ux, uz, d end
+        end
+        return ax, az
     end
-    local function urusRencana(frame)
-        local r = rencanaKubu[sekutu]
-        if not r then
-            r = {fase = "siap", anggota = {}}
-            rencanaKubu[sekutu] = r
-        end
-        if r.frame == frame then return r end
-        r.frame = frame
-        local kuat, jumlah = kekuatanKubu()
+
+    local function urusRencana(tempur, frame)
+        local r = rencanaMarkas
         if r.fase == "siap" then
             local menit = frame / MENIT
-            local syarat = math.max(.7, 1.6 - math.max(0, menit - 8) * .05)
-            if menit >= 6 and jumlah >= 8 then
-                local t = pilihMarkas()
-                if t and kuat >= syarat * math.max(300, panasDi(t.x, t.z, 2 * S)) then
+            if menit >= 6 and #tempur >= 6 then
+                local t = pilihMarkas(bx, bz, r)
+                local kuat = 0
+                for _, u in ipairs(tempur) do kuat = kuat + nilaiUnit(u, sp.GetUnitDefID(u)) end
+                local syarat = math.max(.7, 1.6 - math.max(0, menit - 8) * .05)
+                -- Peta panas menyebarkan satu menara ke beberapa sel. Pakai juga tekanan lokal di markas.
+                local ancaman = t and math.max(300, panas(t.x, t.z), panasDi(t.x, t.z, 2 * S) * .3)
+                if t and kuat >= syarat * ancaman then
                     r.x, r.z, r.unit = t.x, t.z, t.unit
-                    r.kx, r.kz = titikKumpul(t)
+                    r.kx, r.kz = titikKumpul(tempur)
                     r.fase, r.mulai, r.anggota = "kumpul", frame, {}
-                    -- Batas kumpul = perkiraan waktu tempuh (5 m/detik) x 1,3, 60-240 detik. Batas tetap 60 detik dari
-                    -- CircuitAI terlalu pendek untuk peta 12 km (uji Limestone: serbu dengan 0 unit di titik kumpul).
-                    local jarak = math.sqrt((r.kx - bx)^2 + (r.kz - bz)^2)
-                    r.batasKumpul = math.max(MENIT, math.min(4 * MENIT, jarak / 40 * 1.3 * Game.gameSpeed))
-                    sp.Echo(string.format("AI kubu %d: rencana serbu markas (%d, %d), kekuatan %.0f, syarat %.2f",
-                        sekutu, r.x, r.z, kuat, syarat))
+                    r.ceksasaran, r.blokSejak, r.menungguSejak, r.gagal = frame, nil, nil, nil
+                    jalurSerbu, cekJalur = nil, 0
+                    sp.Echo(string.format("AI tim %d: rencana serbu markas (%d, %d)", c.tim, r.x, r.z))
                 end
             end
         elseif r.fase == "kumpul" or r.fase == "serbu" then
-            if not markasHidup(r) then
-                -- Sasaran hancur: langsung ke markas berikutnya, tetap menyerbu.
-                local t = pilihMarkas()
-                if t then
-                    r.x, r.z, r.unit = t.x, t.z, t.unit
-                    r.kx, r.kz = titikKumpul(t)
-                else
-                    r.fase = "siap"
-                    return r
+            local hidup = markasHidup(r)
+            if not hidup or (tugasRegu and frame >= r.ceksasaran) then
+                local px, pz = titikKumpul(tempur)
+                local t = pilihMarkas(px or bx, pz or bz, hidup and r)
+                if not t then r.fase = "siap"; return r end
+                if (r.x - t.x)^2 + (r.z - t.z)^2 >= 180^2 then
+                    gantiMarkas = gantiMarkas + 1
+                    jalurSerbu, cekJalur, r.blokSejak, r.menungguSejak = nil, 0, nil, nil
                 end
+                r.x, r.z, r.unit = t.x, t.z, t.unit
+                r.ceksasaran = frame + 8 * Game.gameSpeed
             end
-            local n, dekat, kuatAnggota = 0, 0, 0
-            for u in pairs(r.anggota) do
-                if sp.ValidUnitID(u) and not sp.GetUnitIsDead(u) then
+            local n, dekat, kuat = 0, 0, 0
+            local sedang = {}
+            for _, u in ipairs(tempur) do
+                if r.anggota[u] then
+                    sedang[u] = true
                     local x, _, z = sp.GetUnitPosition(u)
-                    n = n + 1
-                    kuatAnggota = kuatAnggota + nilaiUnit(u, sp.GetUnitDefID(u))
-                    if (x - r.kx)^2 + (z - r.kz)^2 < 600^2 then dekat = dekat + 1 end
-                else
-                    r.anggota[u] = nil
+                    n, kuat = n + 1, kuat + nilaiUnit(u, sp.GetUnitDefID(u))
+                    if (x - r.kx)^2 + (z - r.kz)^2 <= 480^2 then dekat = dekat + 1 end
                 end
             end
-            if r.fase == "kumpul" and n > 0 and (dekat >= .7 * n or frame - r.mulai > (r.batasKumpul or MENIT)) then
-                r.fase, r.kuatAwal = "serbu", kuatAnggota
-                sp.Echo(string.format("AI kubu %d: serbu markas, %d unit (%d di titik kumpul)", sekutu, n, dekat))
-            elseif r.fase == "serbu" and kuatAnggota < .4 * (r.kuatAwal or 0) then
+            r.anggota = sedang
+            if r.fase == "kumpul" then
+                if dekat >= 4 and dekat >= .7 * n then
+                    r.fase, r.kuatAwal = "serbu", kuat
+                    mulaiSerbu = mulaiSerbu + 1
+                    sp.Echo(string.format("AI tim %d: serbu markas, %d unit (%d di titik kumpul)", c.tim, n, dekat))
+                elseif frame - r.mulai > MENIT then
+                    r.fase, r.sampai, r.anggota = "pulih", frame + MENIT, {}
+                    batalKumpul = batalKumpul + 1
+                    sp.Echo(string.format("AI tim %d: batal kumpul serbu, %d unit (%d di titik kumpul)", c.tim, n, dekat))
+                end
+            elseif kuat < .4 * r.kuatAwal then
                 r.fase, r.sampai, r.anggota = "pulih", frame + MENIT, {}
-                sp.Echo(string.format("AI kubu %d: serbuan gagal, pulih 60 detik", sekutu))
             end
-        elseif r.fase == "pulih" and frame >= r.sampai then
+        elseif frame >= r.sampai then
             r.fase = "siap"
         end
         return r
     end
+
+    -- Tetapkan sasaran senjata setelah mengatur slot gerak, agar perintah ATTACK tidak menarik unit keluar dari busur.
+    local function susunTembak(k, anggota, x, z, target, frame)
+        if not target or not sp.ValidUnitID(target) or sp.GetUnitIsDead(target) then return end
+        local los = sp.GetUnitLosState(target, sekutu, false)
+        if not (los and los.los) then return end
+        local tx, _, tz = sp.GetUnitPosition(target)
+        if not tx then return end
+        local lama = posisiTembak[k]
+        if not lama or lama.target ~= target or frame >= lama.frame + 3 * Game.gameSpeed
+            or (tx - lama.x)^2 + (tz - lama.z)^2 >= 96^2 then
+            local slot, baris = FormasiTembak.posisi(anggota, x, z, tx, tz,
+                sp.GetUnitRadius(target) or 0, c.artileri, c.lontar.jarakMin)
+            lama = {slot = slot, target = target, x = tx, z = tz, frame = frame}
+            posisiTembak[k] = lama
+            if baris > 0 then
+                jumlahFormasi = jumlahFormasi + 1
+                for _ in pairs(slot) do jumlahSlotTembak = jumlahSlotTembak + 1 end
+            end
+        end
+        return lama.slot, tx, tz
+    end
+
+    local function tembakDariSlot(u, slot, target, tx, tz)
+        local lama = bidikUnit[u]
+        local ux, _, uz = sp.GetUnitPosition(u)
+        local jauh = (ux - slot.x)^2 + (uz - slot.z)^2
+        local gerakLagi = not lama or lama.target ~= target or (lama.x - slot.x)^2 + (lama.z - slot.z)^2 > 66^2
+        local cmd = sp.GetUnitCurrentCommand(u)
+        if jauh > 42^2 and (gerakLagi or not cmd) then
+            sp.GiveOrderToUnit(u, CMD.MOVE, {slot.x, slot.y, slot.z}, 0)
+        elseif jauh <= 42^2 and cmd and (gerakLagi or cmd ~= CMD.MOVE) then
+            sp.GiveOrderToUnit(u, CMD.STOP, {}, 0)
+        end
+        local def = sp.GetUnitDefID(u)
+        local range = UnitDefs[def].maxWeaponRange
+        local min = def == c.artileri and c.lontar.jarakMin or 0
+        local d = (ux - tx)^2 + (uz - tz)^2
+        if d >= min^2 and d <= (range + (sp.GetUnitRadius(target) or 0))^2 then
+            sp.SetUnitTarget(u, target, false, true)
+        elseif lama and lama.target ~= target then
+            sp.SetUnitTarget(u, nil)
+        end
+        if gerakLagi then bidikUnit[u] = {target = target, x = slot.x, z = slot.z} end
+        bidikAktif[u] = true
+        tujuanUnit[u] = {k = "tembak" .. target, cmd = CMD.MOVE}
+    end
+
+    local function urusArtileri(tempur)
+        local sisa, dipakai, tempat = {}, {}, {}
+        local blok = rencanaMarkas.fase == "serbu" and jalurSerbu and jalurSerbu.blok
+        for _, u in ipairs(tempur) do
+            local def = sp.GetUnitDefID(u)
+            local slot, sasaran
+            if def == c.artileri then
+                local x, _, z = sp.GetUnitPosition(u)
+                slot, sasaran = kepung.posisiArtileri(u, UnitDefs[def], x, z, blok, math.max(260, nilaiUnit(u, def)), dipakai, tempat)
+            end
+            if slot then
+                if sasaranArtileri[u] ~= sasaran.u then
+                    tugasArtileri = tugasArtileri + 1
+                    sasaranArtileri[u] = sasaran.u
+                end
+                dipakai[sasaran.u] = (dipakai[sasaran.u] or 0) + 1
+                tempat[#tempat + 1] = slot
+                reguUnit[u] = nil
+                tembakDariSlot(u, slot, sasaran.u, sasaran.x, sasaran.z)
+            else
+                if sasaranArtileri[u] then tujuanUnit[u], sasaranArtileri[u] = nil, nil end
+                sisa[#sisa + 1] = u
+            end
+        end
+        return sisa
+    end
+
+    local function jalurMarkas(r, ketua, x, z, kuat, frame)
+        if (x - r.x)^2 + (z - r.z)^2 > 2800^2 then
+            jalurSerbu, cekJalur = nil, 0
+            return
+        end
+        if frame >= cekJalur then
+            local lama = jalurSerbu
+            local baru = kepung.jalur(ketua, x, z, r.x, r.z, kuat)
+            if baru and lama then
+                if lama.blok and not baru.blok then bukaJalur = bukaJalur + 1 end
+                if lama.sisi ~= baru.sisi then gantiJalur = gantiJalur + 1 end
+            end
+            jalurSerbu, cekJalur = baru, frame + 5 * Game.gameSpeed
+        end
+        local j = jalurSerbu
+        if not j or not j.blok then r.blokSejak, r.menungguSejak = nil, nil; return j end
+        r.blokSejak = r.blokSejak or frame
+        r.menungguSejak = r.menungguSejak or frame
+        for _, target in pairs(sasaranArtileri) do
+            if target == j.blok then r.blokSejak = frame; break end
+        end
+        if frame - r.blokSejak > 60 * Game.gameSpeed or frame - r.menungguSejak > 150 * Game.gameSpeed then
+            r.fase, r.sampai, r.anggota, r.gagal = "pulih", frame + 25 * Game.gameSpeed, {}, true
+            jalurSerbu, cekJalur = nil, 0
+        end
+        return j
+    end
+
     -- Ambil 80% unit tempur tim ini untuk rencana; sisanya kembali ke logika regu biasa.
     local function ikutRencana(tempur, frame, bela)
-        local r = urusRencana(frame)
+        local r = urusRencana(tempur, frame)
         if r.fase ~= "kumpul" and r.fase ~= "serbu" then return tempur end
         if bela and r.fase == "kumpul" and (bela.x - bx)^2 + (bela.z - bz)^2 < 900^2 then return tempur end
         local sisa, milik = {}, {}
@@ -685,20 +908,62 @@ function M.baru(c)
         end
         local dx, dz = r.x - bx, r.z - bz
         local p = math.max(1, math.sqrt(dx * dx + dz * dz))
+        local belokX, belokZ, kumpulX, kumpulZ, slot, sx, sz, tujuanJalur, jalurTerhalang
+        if gerak and #milik > 0 then
+            local kuat = 0
+            for _, u in ipairs(milik) do kuat = kuat + nilaiUnit(u, sp.GetUnitDefID(u)) end
+            local kumpulAwal = r.fase == "kumpul"
+            local tx, tz = r.x, r.z
+            if kumpulAwal then tx, tz = r.kx, r.kz end
+            local k = "serbu" .. r.mulai
+            local ketua, ax, az = gerak.kompak(k, milik, tx, tz, kuat, not kumpulAwal)
+            kumpulX, kumpulZ = ax, az
+            if not kumpulX then
+                local px, _, pz = sp.GetUnitPosition(ketua)
+                local j = not kumpulAwal and jalurMarkas(r, ketua, px, pz, kuat, frame)
+                if r.fase == "pulih" then return tempur end
+                if j then
+                    if j.blok then
+                        belokX, belokZ, jalurTerhalang = j.wx, j.wz, true
+                    elseif (px - j.x)^2 + (pz - j.z)^2 > 220^2 and ((px - tx)^2 + (pz - tz)^2 > 520^2 or j.sisi ~= 0) then
+                        belokX, belokZ, tujuanJalur = j.x, j.z, true
+                    end
+                else
+                    belokX, belokZ = gerak.belokan(k, ketua, px, pz, tx, tz, kuat)
+                end
+                if not belokX and not kumpulAwal and (px - tx)^2 + (pz - tz)^2 <= 1200^2 then
+                    slot, sx, sz = susunTembak(k, milik, px, pz, r.unit, frame)
+                end
+            end
+        end
         for n, u in ipairs(milik) do
             local lama = tujuanUnit[u]
             local geser = ((n - 1) % 7 - 3) * 60
             local gx, gz = -dz / p * geser, dx / p * geser
-            if r.fase == "kumpul" then
+            local artileri = tugasRegu and sp.GetUnitDefID(u) == c.artileri
+            if slot and slot[u] then
+                tembakDariSlot(u, slot[u], r.unit, sx, sz)
+            elseif kumpulX or belokX then
+                local x, z = kumpulX or belokX, kumpulZ or belokZ
+                local k = string.format("serbu-%s:%d:%d", kumpulX and "rapat" or jalurTerhalang and "jaga"
+                    or tujuanJalur and "jalur" or "belok", math.floor(x / 96), math.floor(z / 96))
+                perintahPosisi(u, jalurTerhalang and CMD.MOVE or CMD.FIGHT, x + gx * .4, z + gz * .4, k)
+            elseif r.fase == "kumpul" then
                 local k = "kumpul" .. r.mulai
                 if not lama or lama.k ~= k or sp.GetUnitCommandCount(u) == 0 then
                     local x, z = r.kx + gx, r.kz + gz
+                    if artileri then x, z = x - dx / p * 128, z - dz / p * 128 end
                     sp.GiveOrderToUnit(u, CMD.FIGHT, {x, sp.GetGroundHeight(x, z), z}, 0)
                     tujuanUnit[u] = {k = k, cmd = CMD.FIGHT}
                 end
             else
                 local k = string.format("serbu%d:%d", r.x, r.z)
-                if not lama or lama.k ~= k or sp.GetUnitCommandCount(u) == 0 then
+                if artileri then
+                    local radius = math.max(c.lontar.jarakMin + 64, UnitDefs[c.artileri].maxWeaponRange * .70)
+                    local x, z = r.x + gx - dx / p * radius, r.z + gz - dz / p * radius
+                    if not lewat[idx(sel(x, z))] then x, z = r.kx, r.kz end
+                    perintahPosisi(u, CMD.FIGHT, x, z, k .. "a")
+                elseif not lama or lama.k ~= k or sp.GetUnitCommandCount(u) == 0 then
                     if r.unit and sp.ValidUnitID(r.unit) then
                         sp.GiveOrderToUnit(u, CMD.ATTACK, {r.unit}, 0)
                     else
@@ -711,59 +976,204 @@ function M.baru(c)
         end
         return sisa
     end
-    function o.Rencana() local r = rencanaKubu[sekutu] return r and r.fase or "-" end
+    function o.Rencana() return rencanaMarkas.fase end
 
-    function o.Perintah(pasukan, frame, bela)
-        if not lewat then return end
-        tujuanRebut = {}
-        local kuotaPerebut = c.tingkat.perebut or 4
-        local peringatan
-        if hancur then
-            kuotaPerebut, peringatan = rencanaSerang(pasukan, frame)
-            -- Mode grup: perampok berlebih (sisa mode ganggu) kembali ke regu, pengintai tetap perampok.
-            local n = 0
-            for u in pairs(perebut) do
-                if sp.ValidUnitID(u) then
-                    n = n + 1
-                    if n > kuotaPerebut and sp.GetUnitDefID(u) ~= c.pengintai then perebut[u], tujuanUnit[u] = nil, nil end
+    local function gabungRegu(regu, pasukan, frame)
+        if frame - gabungTerakhir < 5 * Game.gameSpeed then return end
+        gabungTerakhir = frame
+        local idRegu, padanan = {}, {}
+        for id, g in pairs(regu) do
+            g.cx, g.cz = g.x / g.n, g.z / g.n
+            if (panasMusuh[idx(sel(g.cx, g.cz))] or 0) < c.tingkat.kekuatanRegu * .5 then
+                idRegu[#idRegu + 1] = id
+            end
+        end
+        table.sort(idRegu)
+        for i, id in ipairs(idRegu) do
+            if not padanan[id] then
+                local a = regu[id]
+                for j = i + 1, #idRegu do
+                    local lain = idRegu[j]
+                    local b = regu[lain]
+                    if not padanan[lain] and (a.cx - b.cx)^2 + (a.cz - b.cz)^2 < 300^2 then
+                        padanan[lain] = id
+                    end
                 end
             end
         end
+        if next(padanan) then
+            for _, u in ipairs(pasukan) do
+                local id = padanan[reguUnit[u]]
+                if id then reguUnit[u], tujuanUnit[u] = id, nil end
+            end
+        end
+    end
+
+    -- Regu utama menunggu bala bantuan yang sudah tiba. Setelah berangkat, tugasnya tetap sama saat sasaran berubah.
+    local function aturRegu(tempur, frame, bela)
+        local rx, rz = titikSiap()
+        local cadangan, siap, berangkat, regu = {}, {}, {}, {}
+        local daya = 0
+        for _, u in ipairs(tempur) do
+            local x, _, z = sp.GetUnitPosition(u)
+            local id = reguUnit[u]
+            if id then
+                local g = regu[id] or {x = 0, z = 0, n = 0}
+                g.x, g.z, g.n = g.x + x, g.z + z, g.n + 1
+                regu[id] = g
+                berangkat[#berangkat + 1] = u
+            else
+                cadangan[#cadangan + 1] = u
+                if (rx - x)^2 + (rz - z)^2 <= 380^2 then
+                    siap[#siap + 1] = u
+                    daya = daya + nilaiUnit(u, sp.GetUnitDefID(u))
+                end
+            end
+        end
+        if bela and (bela.x - rx)^2 + (bela.z - rz)^2 < 1500^2 then
+            return tempur, #cadangan, "bertahan"
+        end
+
+        sejakSiap = #siap >= 2 and (sejakSiap or frame) or nil
+        local cukup = c.tingkat.kekuatanRegu
+        local panas = panasMusuh[idx(sel(rx, rz))] or 0
+        local ambang = math.max(cukup, math.min(cukup * 1.4, panas * .8))
+        local cukupLama = sejakSiap and frame - sejakSiap >= 55 * Game.gameSpeed
+        local ikut, jumlahIkut = {}, 0
+        if sejakSiap and (daya >= ambang or (cukupLama and panas < daya)) then
+            local tujuan, dekat
+            for id, g in pairs(regu) do
+                local d = (rx - g.x / g.n)^2 + (rz - g.z / g.n)^2
+                if d <= 380^2 and (not dekat or d < dekat or (d == dekat and id < tujuan)) then
+                    tujuan, dekat = id, d
+                end
+            end
+            if not tujuan then
+                nomorRegu = nomorRegu + 1
+                tujuan = nomorRegu
+            end
+            for _, u in ipairs(siap) do
+                reguUnit[u], tujuanUnit[u], ikut[u] = tujuan, nil, true
+                berangkat[#berangkat + 1] = u
+            end
+            jumlahIkut = #siap
+            sejakSiap = nil
+        end
+
+        for i, u in ipairs(cadangan) do
+            if not ikut[u] then
+                local geser = ((i - 1) % 7 - 3) * 60
+                local mundur = math.floor((i - 1) / 7) * 64
+                local x, z = rx - arahZ * geser - arahX * mundur, rz + arahX * geser - arahZ * mundur
+                if x < 32 or z < 32 or x > Game.mapSizeX - 32 or z > Game.mapSizeZ - 32
+                    or not lewat[idx(sel(x, z))] then x, z = rx, rz end
+                perintahPosisi(u, CMD.FIGHT, x, z, "siap" .. i)
+            end
+        end
+        gabungRegu(regu, berangkat, frame)
+        local sisa = #cadangan - jumlahIkut
+        return berangkat, sisa, sisa > 0 and "kumpul" or (#berangkat > 0 and "serang" or "siap")
+    end
+
+    function o.Perintah(pasukan, frame, bela)
+        if not lewat then return end
+        if gerak then gerak.mulai(frame) end
+        if kepung then
+            local _, bangunan = c.otak.Ingatan()
+            kepung.mulai(frame, bangunan)
+        end
+        bidikAktif = {}
+        tujuanRebut = {}
+        local kuotaPerebut = c.tingkat.perebut or 4
+        local peringatan
         local jumlahPerebut = 0
-        for u in pairs(perebut) do
-            if sp.ValidUnitID(u) then jumlahPerebut = jumlahPerebut + 1 else o.Hancur(u) end
+        local pengintai
+        if tugasRegu then
+            for _, u in ipairs(pasukan) do
+                if sp.GetUnitDefID(u) == c.pengintai then
+                    pengintai = u
+                    break
+                end
+            end
+            if pengintai ~= unitIntai then unitIntai, mulaiIntai = pengintai, frame end
+        end
+        if hancur then
+            kuotaPerebut, peringatan = rencanaSerang(pasukan, frame)
+            if pengintai then
+                -- Expert bisa memakai pengintai untuk raid sesudah membuka pandangan jika belum punya raider lain.
+                if c.tingkat.pengintaiAwal and kuotaPerebut > 0 and frame - mulaiIntai >= 30 * Game.gameSpeed then
+                    local adaRaider = false
+                    for _, u in ipairs(pasukan) do
+                        if u ~= pengintai and cepat[sp.GetUnitDefID(u)] then adaRaider = true; break end
+                    end
+                    if not adaRaider then pengintai = nil end
+                end
+                if pengintai then kuotaPerebut = math.min(kuotaPerebut, math.floor((#pasukan - 1) / 2)) end
+            end
+            -- Lanjutkan tugas unit cepat yang masih aktif, lalu isi tempat yang tersisa.
+            local dipilih = {}
+            for _, prioritasLama in ipairs({true, false}) do
+                for _, u in ipairs(pasukan) do
+                    if jumlahPerebut == kuotaPerebut then break end
+                    local masihRaid = perebut[u] == true
+                    if u ~= pengintai and masihRaid == prioritasLama and cepat[sp.GetUnitDefID(u)] then
+                        dipilih[u] = true
+                        jumlahPerebut = jumlahPerebut + 1
+                    end
+                end
+            end
+            for u in pairs(perebut) do if not dipilih[u] then tujuanUnit[u] = nil end end
+            perebut = dipilih
+        else
+            for u in pairs(perebut) do
+                if sp.ValidUnitID(u) then jumlahPerebut = jumlahPerebut + 1 else o.Hancur(u) end
+            end
         end
         if bela == nil and peringatan then bela = peringatan end
-        local tempur = {}
-        -- Mode ganggu memilih unit cepat dulu (pengintai, tank ringan, robot infanteri).
-        local urut = pasukan
-        if modeSerang == "ganggu" then
-            urut = {}
-            for _, u in ipairs(pasukan) do if cepat[sp.GetUnitDefID(u)] then urut[#urut + 1] = u end end
-            for _, u in ipairs(pasukan) do if not cepat[sp.GetUnitDefID(u)] then urut[#urut + 1] = u end end
-        end
-        for _, u in ipairs(urut) do
-            local def = sp.GetUnitDefID(u)
-            local boleh = modeSerang ~= "ganggu" or cepat[def]
-            if not perebut[u] and def ~= c.artileri and boleh and (def == c.pengintai or jumlahPerebut < kuotaPerebut) then
-                perebut[u] = true
-                jumlahPerebut = jumlahPerebut + 1
+        local tempur, perampok = {}, {}
+        for _, u in ipairs(pasukan) do
+            if not hancur and not perebut[u] then
+                local def = sp.GetUnitDefID(u)
+                if def ~= c.artileri and (def == c.pengintai or jumlahPerebut < kuotaPerebut) then
+                    perebut[u] = true
+                    jumlahPerebut = jumlahPerebut + 1
+                end
             end
-            if perebut[u] then
-                if hancur then urusPerampok(u) else urusPerebut(u) end
+            if u == pengintai then
+                reguUnit[u] = nil
+                urusPengintai(u, frame)
+            elseif perebut[u] then
+                if tugasRegu then reguUnit[u] = nil end
+                if hancur then perampok[#perampok + 1] = u else urusPerebut(u) end
             else tempur[#tempur + 1] = u end
         end
 
-        if hancur then tempur = ikutRencana(tempur, frame, bela) end
-        -- Regu: unit yang menuju sasaran sama (kunci sel) dihitung bersama; unit baru membentuk regu sendiri.
+        table.sort(perampok)
+        local i = 1
+        while i <= #perampok do
+            local sisa = #perampok - i + 1
+            local n = tugasRegu and math.min(sisa, sisa == 4 and 2 or 3) or 1
+            local anggota = {}
+            for j = i, i + n - 1 do anggota[#anggota + 1] = perampok[j] end
+            urusPerampok(anggota, "raid" .. anggota[1])
+            i = i + n
+        end
+        if kepung then tempur = urusArtileri(tempur) end
+
+        local cadangan, faseRegu = 0, "-"
+        if tugasRegu then tempur, cadangan, faseRegu = aturRegu(tempur, frame, bela) end
+        if hancur and faseRegu ~= "bertahan" then tempur = ikutRencana(tempur, frame, bela) end
+        -- Deathmatch memakai regu tetap. Jalur lama mengelompokkan unit yang menuju sel yang sama.
         local regu, dituju = {}, {}
         for _, u in ipairs(tempur) do
             local lama = tujuanUnit[u]
-            local kunci = lama and lama.k or "baru"
+            local kunci = tugasRegu and (reguUnit[u] or "cadangan") or (lama and lama.k or "baru")
             regu[kunci] = regu[kunci] or {}
             table.insert(regu[kunci], u)
         end
         for kunciRegu, anggota in pairs(regu) do
+            local lama = tujuanUnit[anggota[1]]
+            local kunciSasaran = tugasRegu and (lama and lama.k or "") or kunciRegu
             local x, z, kuat = 0, 0, 0
             for _, u in ipairs(anggota) do
                 local ux, _, uz = sp.GetUnitPosition(u)
@@ -771,12 +1181,23 @@ function M.baru(c)
                 x, z, kuat = x + ux * n, z + uz * n, kuat + n
             end
             x, z = x / kuat, z / kuat
-            local tx, tz, ni, nj, kunciT, sasaranUnit, menunggu
+            local tx, tz, ni, nj, kunciT, sasaranUnit, menunggu, sasaranGerak
             if bela and (bela.x - x)^2 + (bela.z - z)^2 < 1500^2 then
                 tx, tz, ni, nj = bela.x, bela.z, 0, 0
+                if tugasRegu then
+                    local dx, dz = tx - x, tz - z
+                    local panjang = math.sqrt(dx * dx + dz * dz)
+                    if panjang > 1 then ni, nj = dx / panjang, dz / panjang else ni, nj = arahX, arahZ end
+                end
             else
                 if hancur then
-                    tx, tz, ni, nj, kunciT, sasaranUnit, menunggu = sasaranBangunan(x, z, kuat, dituju, kunciRegu)
+                    if tugasRegu then
+                        tx, tz, ni, nj, kunciT, sasaranUnit = sasaranTempur(x, z, kuat, frame)
+                        sasaranGerak = sasaranUnit ~= nil
+                    end
+                    if not tx then
+                        tx, tz, ni, nj, kunciT, sasaranUnit, menunggu = sasaranBangunan(x, z, kuat, dituju, kunciSasaran)
+                    end
                 else
                     tx, tz, ni, nj, kunciT = sasaranTitik(x, z, kuat, dituju, kunciRegu)
                 end
@@ -802,8 +1223,9 @@ function M.baru(c)
                 end
                 if jangkau == math.huge then jangkau = 300 end
                 if e and de < (jangkau + 350)^2 then
-                    sasaranUnit = nil
-                    if kuat < 2 * (panasMusuh[idx(sel(e.x, e.z))] or 0) then
+                    local tertahan = kuat < 2 * (panasMusuh[idx(sel(e.x, e.z))] or 0)
+                    if tertahan or not sasaranGerak then sasaranUnit = nil end
+                    if tertahan then
                         local dx, dz = x - e.x, z - e.z
                         local p = math.max(1, math.sqrt(dx * dx + dz * dz))
                         local r = jangkau * .85
@@ -814,41 +1236,78 @@ function M.baru(c)
             end
             if hancur and kunciT then catatTunggu(kunciT, menunggu or tahan ~= nil) end
             if tx then
+                local gerakAntara
+                if gerak and type(kunciRegu) == "number" then
+                    local key = "regu" .. kunciRegu
+                    local ketua, ax, az = gerak.kompak(key, anggota, tx, tz, kuat, not bela and not tahan)
+                    if not ax and not tahan then
+                        local sx, _, sz = sp.GetUnitPosition(ketua)
+                        ax, az = gerak.belokan(key, ketua, sx, sz, tx, tz, kuat)
+                    end
+                    if ax then
+                        tx, tz, sasaranUnit, gerakAntara = ax, az, nil, true
+                        kunciT = string.format("jalur:%d:%d", math.floor(ax / 96), math.floor(az / 96))
+                        ni, nj = ni or 0, nj or 0
+                    end
+                end
                 -- Kunci regu = sel titik tujuan (juga saat menunggu di titik tunggu), supaya komitmen tidak hilang.
                 local kunci = tahan or kunciT or string.format("%d:%d", math.floor(tx / S), math.floor(tz / S))
                 -- Barisan melebar tegak lurus normal (±150 elmo), artileri di belakang sejauh jarak minimum.
                 local tgx, tgz = -nj, ni
+                local slot, sx, sz
+                if tugasRegu and sasaranUnit and (x - tx)^2 + (z - tz)^2 <= 1100^2 then
+                    slot, sx, sz = susunTembak("regu" .. tostring(kunciRegu), anggota, x, z, sasaranUnit, frame)
+                end
                 for n, u in ipairs(anggota) do
-                    local lama = tujuanUnit[u]
-                    -- Di titik: rapat ±60 elmo supaya semua unit di dalam radius rebut (88); di garis depan ±150.
-                    local diTitik = false
-                    for _, t in ipairs(c.aturan.titik) do
-                        if (t.x - tx)^2 + (t.z - tz)^2 < 40^2 then diTitik = true end
-                    end
-                    local geser = ((n - 1) % 5 - 2) * (diTitik and 30 or 75)
-                    local ux, uz = tx + tgx * geser, tz + tgz * geser
-                    if sp.GetUnitDefID(u) == c.artileri then
-                        local mundur = c.lontar.jarakMin + 104
-                        ux, uz = ux - ni * mundur, uz - nj * mundur
-                    end
-                    -- Masuk titik: dalam 450 elmo dari titik pakai MOVE (tetap menembak sambil jalan). Dengan FIGHT unit
-                    -- berhenti menembak dari luar radius dan tidak pernah menduduki titik (log: 0 unit di dalam radius).
-                    local px, _, pz = sp.GetUnitPosition(u)
-                    local masuk = diTitik and sp.GetUnitDefID(u) ~= c.artileri and (px - tx)^2 + (pz - tz)^2 < 450^2
-                    local cmd = masuk and CMD.MOVE or CMD.FIGHT
-                    local serang = sasaranUnit and sp.ValidUnitID(sasaranUnit) and (px - tx)^2 + (pz - tz)^2 < 900^2
-                    if serang then cmd = CMD.ATTACK end
-                    if not lama or lama.k ~= kunci or lama.cmd ~= cmd or sp.GetUnitCommandCount(u) == 0 then
-                        if serang then
-                            sp.GiveOrderToUnit(u, CMD.ATTACK, {sasaranUnit}, 0)
-                        else
-                            sp.GiveOrderToUnit(u, cmd, {ux, sp.GetGroundHeight(ux, uz), uz}, 0)
+                    if slot and slot[u] then
+                        tembakDariSlot(u, slot[u], sasaranUnit, sx, sz)
+                    else
+                        local lama = tujuanUnit[u]
+                        -- Di titik: rapat ±60 elmo supaya semua unit di dalam radius rebut (88); di garis depan ±150.
+                        local diTitik = false
+                        for _, t in ipairs(c.aturan.titik) do
+                            if (t.x - tx)^2 + (t.z - tz)^2 < 40^2 then diTitik = true end
                         end
-                        tujuanUnit[u] = {k = kunci, cmd = cmd}
+                        local geser = ((n - 1) % 5 - 2) * ((diTitik or gerakAntara) and 30 or 75)
+                        local ux, uz = tx + tgx * geser, tz + tgz * geser
+                        if not gerakAntara and sp.GetUnitDefID(u) == c.artileri then
+                            local mundur = c.lontar.jarakMin + 104
+                            ux, uz = ux - ni * mundur, uz - nj * mundur
+                        end
+                        -- Masuk titik: dalam 450 elmo dari titik pakai MOVE (tetap menembak sambil jalan). Dengan FIGHT unit
+                        -- berhenti menembak dari luar radius dan tidak pernah menduduki titik (log: 0 unit di dalam radius).
+                        local px, _, pz = sp.GetUnitPosition(u)
+                        local masuk = diTitik and sp.GetUnitDefID(u) ~= c.artileri and (px - tx)^2 + (pz - tz)^2 < 450^2
+                        local cmd = masuk and CMD.MOVE or CMD.FIGHT
+                        local serang = sasaranUnit and sp.ValidUnitID(sasaranUnit) and (px - tx)^2 + (pz - tz)^2 < 900^2
+                        if tugasRegu and serang and sp.GetUnitDefID(u) == c.artileri then
+                            local ax, _, az = sp.GetUnitPosition(sasaranUnit)
+                            local d = ax and ((px - ax)^2 + (pz - az)^2) or 0
+                            serang = d >= (c.lontar.jarakMin + 16)^2 and d <= UnitDefs[c.artileri].maxWeaponRange^2
+                        end
+                        if serang then cmd = CMD.ATTACK end
+                        if not lama or lama.k ~= kunci or lama.cmd ~= cmd or sp.GetUnitCommandCount(u) == 0 then
+                            if serang then
+                                sp.GiveOrderToUnit(u, CMD.ATTACK, {sasaranUnit}, 0)
+                            else
+                                sp.GiveOrderToUnit(u, cmd, {ux, sp.GetGroundHeight(ux, uz), uz}, 0)
+                            end
+                            tujuanUnit[u] = {k = kunci, cmd = cmd}
+                        end
                     end
                 end
             end
         end
+        for u in pairs(bidikUnit) do
+            if not bidikAktif[u] then
+                if sp.ValidUnitID(u) and not sp.GetUnitIsDead(u) then sp.SetUnitTarget(u, nil) end
+                bidikUnit[u] = nil
+            end
+        end
+        for k, p in pairs(posisiTembak) do
+            if frame - p.frame > 12 * Game.gameSpeed then posisiTembak[k] = nil end
+        end
+        if gerak then gerak.akhir() end
         local ringkas = {}
         for kunci, anggota in pairs(regu) do
             local dalam, diam, jauh, cx, cz = 0, 0, 0, 0, 0
@@ -863,12 +1322,21 @@ function M.baru(c)
                 if dekat < (c.aturan.radius or 88)^2 then dalam = dalam + 1 elseif dekat < 400^2 then jauh = jauh + 1 end
                 if sp.GetUnitCommandCount(u) == 0 then diam = diam + 1 end
             end
-            ringkas[#ringkas + 1] = string.format("%sx%d(in%d,near%d,idle%d,@%d:%d)", kunci, #anggota, dalam, jauh, diam,
+            ringkas[#ringkas + 1] = string.format("%sx%d(in%d,near%d,idle%d,@%d:%d)", tostring(kunci), #anggota, dalam, jauh, diam,
                 cx / S, cz / S)
         end
         table.sort(ringkas)
         o.laporan = string.format("serang=%s depan=%d perebut=%d tempur=%d regu=%s", modeSerang, #depan, jumlahPerebut, #tempur,
             table.concat(ringkas, ","))
+        if tugasRegu then
+            o.laporan = o.laporan .. string.format(" tugas=%s intai=%d cadangan=%d reguBerangkat=%d", faseRegu,
+                pengintai and 1 or 0, cadangan, nomorRegu)
+        end
+        if gerak then
+            o.laporan = o.laporan .. " " .. gerak.laporan() .. string.format(
+                " formasiTembak=%d slotTembak=%d mulaiSerbu=%d batalKumpul=%d tugasArtileri=%d bukaJalur=%d gantiJalur=%d gantiMarkas=%d gerakRaid=%d",
+                jumlahFormasi, jumlahSlotTembak, mulaiSerbu, batalKumpul, tugasArtileri, bukaJalur, gantiJalur, gantiMarkas, gerakRaid)
+        end
     end
 
     return o

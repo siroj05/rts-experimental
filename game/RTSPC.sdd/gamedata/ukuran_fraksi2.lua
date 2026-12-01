@@ -7,9 +7,9 @@ return {
         tengah_lambung = {0.0, 0.0, 11.86},
     },
     tank_ringan_f2 = {
-        model = {29.39, 62.65, 39.62},
-        lambung = {29.39, 43.53, 39.62},
-        tengah_lambung = {0.0, 0.0, 19.99},
+        model = {27.8, 62.28, 27.55},
+        lambung = {27.8, 50.24, 27.55},
+        tengah_lambung = {-0.0, -0.0, 13.78},
     },
     medium_tank_f2 = {
         model = {31.08, 77.17, 30.28},
@@ -60,21 +60,6 @@ return {
         model = {32.26, 59.94, 54.33},
         lambung = {32.26, 32.67, 54.33},
         tengah_lambung = {0.0, 0.21, 27.16},
-    },
-    gudang_f2 = {
-        model = {117.52, 122.96, 38.16},
-        lambung = {117.52, 122.96, 38.16},
-        tengah_lambung = {0.0, 2.36, 19.08},
-    },
-    tiang_relay_f2 = {
-        model = {52.62, 52.62, 68.88},
-        lambung = {52.62, 52.62, 68.88},
-        tengah_lambung = {0.0, 0.0, 34.44},
-    },
-    gardu_f2 = {
-        model = {60.4, 59.44, 41.68},
-        lambung = {60.4, 59.44, 41.68},
-        tengah_lambung = {0.0, 0.0, 20.84},
     },
     artileri_ringan_f2 = {
         model = {33.14, 51.37, 40.32},

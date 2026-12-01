@@ -5,7 +5,6 @@ local minPitch, maxPitch = math.rad(-20), math.rad(35)
 local jarakMin = tonumber(WeaponDefNames.rts_meriam_menara.customParams.jarak_min)
 
 local function bolehTembak(weapon)
-    if sp.GetUnitRulesParam(unitID, "daya_fraksi1") ~= 1 then return false end
     local tx, _, tz = target(unitID, weapon)
     if not tx then return false end
     local x, _, z = sp.GetUnitPosition(unitID)

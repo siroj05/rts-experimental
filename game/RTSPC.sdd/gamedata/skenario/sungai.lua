@@ -3,9 +3,6 @@ return {
     startScript = "gamedata/skenario/sungai-start.txt",
     tankAwal = {232, -104},
     radius = 80,
-    detikRebut = 4,
-    poinPerDetik = 1 --[[ Tempo 🟡 2026-11-24: 2 titik 20 menit, 4 titik 10 menit ]],
-    targetSkor = 2400,
     titik = {
         {nama = "A", x = 1736, z = 1152},
         {nama = "B", x = 2504, z = 1152},
