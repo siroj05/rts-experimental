@@ -1,6 +1,7 @@
 return {
     name = "Rapid-fire HE Cannon", weaponType = "Cannon", turret = true,
-    range = 800, weaponVelocity = 720, reloadtime = 3, burst = 4, burstrate = .5,
+    -- Jarak 50 m (✅ user 2026-12-01: "menara tolong di nerf ya jaraknya jadi 50m"; sebelumnya 100 m).
+    range = 400, weaponVelocity = 720, reloadtime = 3, burst = 4, burstrate = .5,
     accuracy = 0.01, areaofeffect = 16, edgeeffectiveness = .35,
     damage = {default = 36, berat = 30, bangunan = 36},
     craterareaofeffect = 0, cratermult = 0, canattackground = true,

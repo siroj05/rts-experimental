@@ -42,7 +42,7 @@ local function GerakBaru(panas)
         local titik = path and path:GetPathWayPoints()
         local akhir = titik and titik[#titik]
         if not akhir or jarak2(akhir[1], akhir[3], tx, tz) > 144^2 then return end
-        local biaya, beban = 0, 0
+        local biaya, beban, puncak = 0, 0, 0
         for _, p in ipairs(titik) do
             local dx, dz = p[1] - sx, p[3] - sz
             local panjang = math.sqrt(dx * dx + dz * dz)
@@ -51,11 +51,29 @@ local function GerakBaru(panas)
                 local t = (i - .5) / n
                 local ancaman = math.min(3, panas(sx + dx * t, sz + dz * t) / kuat)
                 beban = beban + ancaman * panjang / n
+                puncak = math.max(puncak, ancaman)
             end
             biaya = biaya + panjang
             sx, sz = p[1], p[3]
         end
-        return biaya + 3 * beban, beban
+        return biaya + 3 * beban, beban, biaya, puncak
+    end
+
+    function o.jalurPenguat(anggota, x, z, kuat, jarakMaks)
+        local diperiksa = {}
+        for _, u in ipairs(anggota) do
+            local move = UnitDefs[sp.GetUnitDefID(u)].moveDef
+            if not move then return false end
+            if not diperiksa[move.id] then
+                -- Sisakan anggaran pencarian jalur untuk regu yang sedang bertempur.
+                if jatah <= 8 then return false end
+                local sx, _, sz = sp.GetUnitPosition(u)
+                local _, _, panjang, puncak = ukurJalur(move.id, sx, sz, x, z, math.max(120, kuat))
+                if not panjang or panjang > jarakMaks or puncak > .7 then return false end
+                diperiksa[move.id] = true
+            end
+        end
+        return true
     end
 
     function o.belokan(k, unit, sx, sz, tx, tz, kuat)
