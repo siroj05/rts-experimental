@@ -29,7 +29,10 @@ local cloud = {
             vec3 dark = mix(vec3(.045, .05, .055), vec3(.17, .175, .18), g);
             vec3 dust = mix(vec3(.24, .18, .115), vec3(.50, .40, .27), n * .65 + uv.y * .35);
             vec3 white = mix(vec3(.55, .57, .60), vec3(.86, .88, .90), n * .6 + uv.y * .4);
-            vec3 col = tone > 1.5 ? white : (tone < 0.0 ? mix(smoke, dark, -tone) : mix(smoke, dust, tone));
+            // tone 1..1,5: debu terang efek hancur v2 (warna demo (.30,.21,.12) linear = krem di layar).
+            vec3 krem = mix(vec3(.50, .42, .31), vec3(.74, .66, .52), n * .65 + uv.y * .35);
+            vec3 col = tone > 1.5 ? white : (tone > 1.0 ? mix(dust, krem, (tone - 1.0) * 2.0)
+                : (tone < 0.0 ? mix(smoke, dark, -tone) : mix(smoke, dust, tone)));
             gl_FragColor = vec4(col * (.70 + .30 * uv.y), alpha);
         }
     ]],
@@ -73,17 +76,20 @@ local fire = {
             return mix(c4, c5, smoothstep(.78, 1.0, h));
         }
         void main() {
-            float alpha = fx.x, kind = fx.y, seed = fx.z;
+            float alpha = fx.x, kind = fx.y, seed = abs(fx.z);
+            // fx.z negatif: bola api kejut efek hancur v2, padat di tengah (menutup unit seperti volume demo Blender),
+            // tepi tetap bergerigi.
+            bool padat = fx.z < 0.0;
             float facing = clamp(dot(normalize(normal), normalize(view)), 0.0, 1.0);
             float r = sqrt(1.0 - facing * facing);
             vec3 q = p * 4.2 + vec3(seed, seed * 1.37, seed * .71) + vec3(0, (1.0 - alpha) * .35, 0);
             q += (vec3(noise3(q), noise3(q + 5.2), noise3(q + 9.7)) - .5) * .9;
-            float shape = r + (grains(q + alpha * 1.6) - .5) * 1.55 + (1.0 - alpha) * .55;
+            float shape = r + (grains(q + alpha * 1.6) - .5) * 1.55 * (padat ? smoothstep(.15, .85, r) : 1.0) + (1.0 - alpha) * .55;
             float mask = 1.0 - smoothstep(kind > 2.5 ? .55 : (kind < .5 ? .6 : .70), .99, shape); // kind 3: tepi lembut
             float heat = clamp((1.0 - smoothstep(.05, 1.02, shape) + (grains(q * 3.0 + 7.7) - .5) * .7)
                 * (.25 + .75 * alpha) + (kind < .5 ? .30 : .14), 0.0, 1.0);
             float a = mask * smoothstep(0.0, .18, alpha);
-            if (a < .01) discard;
+            if (a < (padat ? .25 : .01)) discard;
             if (kind > 2.5) {
                 // Bola api gaya demo BAR (2026-11-29): kind = 3 + umur. Putih panas -> salmon -> oranye-merah ->
                 // gelap berasap; noda gelap muncul di permukaan saat mendingin.

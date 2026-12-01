@@ -50,7 +50,8 @@ if gadgetHandler:IsSyncedCode() then
         if weapon ~= deathWeapon or not owner then return false end
         local def = UnitDefs[sp.GetUnitDefID(owner)]
         if not def then return false end
-        SendToUnsynced(deathEvent, x, y, z, skala(def), owner, sp.GetGameFrame(), def.speed == 0)
+        SendToUnsynced(deathEvent, x, y, z, skala(def), owner, sp.GetGameFrame(), def.speed == 0,
+            math.max(def.xsize, def.zsize)) -- lebar tapak dalam meter (xsize x 8 elmo / 8)
         return true
     end
     function gadget:FeatureCreated(id)
@@ -70,6 +71,7 @@ end
 
 local clouds, fires, sparks, trails, wrecks = {}, {}, {}, {}, {}
 local suara = VFS.Include("LuaRules/Configs/suara_tempur.lua").main
+local hancur = VFS.Include("LuaRules/Configs/efek_hancur_v2.lua")
 local cloudShader, fireShader, fireUniform, sphere
 local tau = math.pi * 2
 local elmo, fps = 8, Game.gameSpeed
@@ -237,47 +239,85 @@ local function muzzle(_, x, y, z, dx, dy, dz, k, id, frame, weapon, projectile)
 end
 
 -- V2 FxHancur layers. We sample the fireballs' path to leave drifting white smoke.
-local function death(_, x, y, z, k, id, frame, bangunan)
+-- ===== Efek hancur v2 (✅ user 2026-12-01: "buatin efek hancur baru untuk unit dan bangunan, ledakannya gede apinya
+-- api kejut gitu kaya di game bar, trus terlihat seperti ribuan serpihan terlempar ... ledakannya menutupi unit" dan
+-- "integrasikan ke game tanpa menguraangi grafis ledakan, harus sama ama di blender"). Resep, ukuran, dan waktu dari
+-- blender-assets/fraksi-1/efek/ledakan-hancur-v2/hancur_demo.py: kilau + lampu, kilat tanah oranye dan putih,
+-- cangkang kejut, cincin, api kejut (inti + lobus, mekar 0,12 dtk), 22 debu tanah, 8 asap gelap, serpihan ribuan (GPU).
+-- Satuan demo meter; R = radius api dalam elmo.
+
+-- Api kejut: satu inti + n lobus yang menyatu. Tiap bola mekar dalam 0,12 dtk (ease-out), lobus didorong keluar
+-- 0,14 dtk, semua naik 0,35R per detik. Warna mengikuti umur di shader (putih -> salmon -> oranye-merah -> asap).
+local function apiKejut(r, t, x, y, z, R, hidup, n, lebar, naikMin, naikMaks)
+    local function bola(ox, oy, oz, kk, tunda)
+        add(fires, 256, {born = t + tunda / 24, life = hidup * r(.85, 1.15), x = x, y = y, z = z,
+            vx = 0, vy = .35 * R, vz = 0, bx = ox, by = oy, bz = oz, dorong = .14, drift = true,
+            size = 2 * kk * R, kind = 3, seed = r(0, 50), mekar = .12})
+    end
+    bola(0, 0, 0, 1, 0)
+    for i = 0, n - 1 do
+        local a = i / n * tau + r(-.3, .3)
+        local naik = r(naikMin, naikMaks)
+        local l = math.sqrt(1 + naik * naik)
+        bola(math.cos(a) / l * lebar * R, naik / l * lebar * R, math.sin(a) / l * lebar * R, r(.55, .7),
+            math.floor(r(0, 2.99)))
+    end
+end
+
+local function death(_, x, y, z, k, id, frame, bangunan, ukuran)
     if not visible(x, y+4, z) then return end
     suara("sounds/unit-hancur-v2.ogg", 4, x, y, z) -- 4/8 = gain .5 seperti sebelumnya
     if not cloudShader then return end
-    local r, t, s = rng(id * 7919 + frame), waktu(frame), k * elmo
-    local cy = y + 1.1*s
-    -- Lapisan gaya BAR: kilat tanah oranye + putih, cincin, percikan garis (demo Blender unit 1,4 / bangunan 3).
-    kilatTanah(t, 1.2, x, z, 4 * s, false)
-    kilatTanah(t, .7, x, z, 3 * s, true)
-    cahaya(t, x, z, (bangunan and 30 or 24) * s, bangunan and 1.1 or .8, bangunan and 3.2 or 2.6)
-    kilatTanah(t, bangunan and .5 or .35, x, z, (bangunan and 6 or 5) * s, false, true)
-    percikanGaris(t, x, cy, z, bangunan and 42 or 25, (bangunan and 16 or 14) * elmo, r)
+    local r, t = rng(id * 7919 + frame), waktu(frame)
+    -- Radius api: unit 3,8 m x skala (demo Medium Tank 7,9 m), bangunan 0,55 x lebar tapak (demo Vehicle Factory
+    -- 15,4 m -> 8,5 m).
+    local Rm = bangunan and .55 * (ukuran or 16) or 3.8 * k
+    local R = Rm * elmo
+    local pusatY = y + .45 * R
+    fire(t, .2, x, pusatY, z, 0, 0, 0, .72 * R, 3, r(0, 50), nil, true) -- kilau tengah
+    cahaya(t, x, z, 4 * R, bangunan and .6 or .45, 3)
+    kilatTanah(t, 1.2, x, z, 2.4 * R, false)
+    kilatTanah(t, .45, x, z, 1.5 * R, true)
+    hancur.Cangkang(t, x, pusatY, z, R)
+    kilatTanah(t, .5, x, z, 3.2 * R, false, true)
     if bangunan then
-        -- Bangunan: awan debu cokelat yang lama (ledakan susulan dihapus: harus satu bola besar).
-        for i = 1, 10 do
-            local a = i / 10 * tau + r(-.3, .3)
-            local cx, cz = math.cos(a), math.sin(a)
-            cloud(t + r(.2, .5), r(8, 11), x + cx * s, y, z + cz * s, cx * 3 * s, r(.6, 1.2) * s, cz * 3 * s,
-                r(2.2, 3.2) * s, .6, 1, r(0, 50), 1.8, true)
+        apiKejut(r, t, x, pusatY, z, R, 1.5, 11, .75, -.1, .5)
+    else
+        apiKejut(r, t, x, pusatY, z, R, 1.15, 7, .55, .1, .9)
+    end
+    -- Debu tanah: 22 kepulan rendah terdorong ke 1,5R dalam 0,8 dtk. Ukuran awan x1,6 dari demo: tepi lembut
+    -- billboard hanya menampilkan ±60% kotaknya (uji Recoil 2026-12-01).
+    local hidupDebu = bangunan and 5 or 3.5
+    for i = 0, 21 do
+        local a = i / 22 * tau + r(-.2, .2)
+        -- Pusat awan 0,35 x ukuran di atas tanah: kalau lebih rendah, billboard tenggelam ke tanah dari kamera atas.
+        add(clouds, 2200, {born = t + 1 / 24, life = hidupDebu * r(.7, 1.2), x = x, y = y + .35 * R, z = z, vx = 0, vy = .3 * elmo,
+            vz = 0, bx = math.cos(a) * 1.5 * R, by = 0, bz = math.sin(a) * 1.5 * R, dorong = .8, drift = true,
+            size = 1.0 * R, growth = 1.67, alpha = 1, tone = 1.5, seed = r(0, 50)})
+    end
+    -- Asap gelap: 8 kepulan, mulai 7 frame demo, naik 1,3 m/dtk.
+    for _ = 1, 8 do
+        local a, naik = r(0, tau), r(.2, 1)
+        local l = math.sqrt(1 + naik * naik)
+        local d = .45 * R
+        add(clouds, 2200, {born = t + r(7, 15) / 24, life = (bangunan and 9 or 6.5) * r(.7, 1.3),
+            x = x, y = pusatY + .3 * R, z = z, vx = .4 * elmo, vy = 1.3 * elmo, vz = .15 * elmo,
+            bx = math.cos(a) / l * d, by = naik / l * d, bz = math.sin(a) / l * d, dorong = .5, drift = true,
+            size = 1.2 * R, growth = 2.6, alpha = 1, tone = -.8, seed = r(0, 50)})
+    end
+    if bangunan then
+        for _ = 1, 6 do
+            local a, naik = r(0, tau), r(.2, 1)
+            local l = math.sqrt(1 + naik * naik)
+            local d = .6 * R
+            add(clouds, 2200, {born = t + r(10, 18) / 24, life = 12 * r(.7, 1.3), x = x, y = y + elmo, z = z,
+                vx = .4 * elmo, vy = .6 * elmo, vz = .15 * elmo,
+                bx = math.cos(a) / l * d, by = naik / l * d, bz = math.sin(a) / l * d, dorong = .5, drift = true,
+                size = 1.6 * R, growth = 2.6, alpha = .9, tone = 1.35, seed = r(0, 50)})
         end
     end
-    -- Bola api gaya demo BAR (✅ user 2026-11-29: "itu ledakannya masih style lama"): kilau putih kecil, lalu gumpalan
-    -- bola api putih panas yang menutup unit, menjadi salmon/oranye, lalu asap abu kebiruan yang naik. Ganti bola api
-    -- merah pekat + 22 lidah api + 104 percikan versi lama.
-    -- ✅ user 2026-11-29: "buat lebih besar sampai menutupi tanknya".
-    local besar = bangunan and 1.7 or 2.3
-    fire(t, .14, x, cy, z, 0, 0, 0, 1.4 * s, 3, r(0, 50), nil, true)
-    -- Satu bola api besar (✅ user 2026-11-29: "yang di blender 1 ledakan yang besar"); gumpalan di permukaannya
-    -- berasal dari noise shader, bukan dari banyak bola.
-    fire(t + .03, bangunan and 1.8 or 1.4, x, cy + .6 * s, z, 0, .6 * s, 0, 5.4 * s * besar, 3, r(0, 50))
-    -- Asap: satu gumpalan gelap di tempat bola api, muncul saat api mendingin lalu naik pelan.
-    for _ = 1, 5 do
-        cloud(t + r(.6, .8), r(3.2, 4.0), x + r(-.4, .4) * s, cy + r(.8, 1.6) * s * besar, z + r(-.4, .4) * s,
-            r(-.3, .3) * s, r(.9, 1.3) * s / besar, r(-.3, .3) * s, r(5, 5.8) * s * besar, .7, -.2, r(0, 50), .9)
-    end
-    -- Serpihan gelap dan sedikit bara (demo: titik hitam terlempar).
-    for i = 1, 40 do
-        local a, hot = r(0, tau), i <= 12
-        spark(t, hot and r(.5, .9) or r(1.1, 1.6), x, cy, z, math.cos(a) * r(3, 6) * s, r(4, 9) * s,
-            math.sin(a) * r(3, 6) * s, (hot and r(.035, .06) or r(.08, .18)) * s, 9.81 * s, hot)
-    end
+    -- Ribuan serpihan (GPU): bara garis, pecahan logam pijar, tanah, bongkahan, puing beton (bangunan).
+    hancur.Add(t, x, y, z, Rm, bangunan, k, ukuran, math.floor(r(0, 1e6)))
 end
 
 local function impact(_, x, y, z, projectile, kecil, tanah, frame)
@@ -534,6 +574,7 @@ function gadget:Initialize()
         gadgetHandler:AddSyncAction(pair[1], pair[2])
     end
     if not gl.CreateShader then return end
+    hancur.Initialize()
     local shader = VFS.Include("LuaRules/Configs/fx_v2_shader.lua")
     cloudShader = gl.CreateShader(shader.cloud)
     fireShader = gl.CreateShader(shader.fire)
@@ -551,6 +592,7 @@ function gadget:Shutdown()
         if sp.GetProjectilePosition(id) then sp.UnitRendering.SetProjectileLuaDraw(id, false) end
     end
     for _, event in ipairs({muzzleEvent, deathEvent, impactEvent, wreckEvent, removeEvent}) do gadgetHandler:RemoveSyncAction(event) end
+    hancur.Shutdown()
     if sphere then gl.DeleteList(sphere) end
     if fireShader then gl.DeleteShader(fireShader) end
     if cloudShader then gl.DeleteShader(cloudShader) end
@@ -765,6 +807,8 @@ function gadget:DrawWorld()
         gl.DepthMask(true)
         gl.Color(1, 1, 1, 1)
     end
+    hancur.DrawOpaque()
+    hancur.DrawShell()
     if not cloudShader or (#clouds == 0 and #fires == 0 and #sparks == 0) then return end
     local now = waktu(sp.GetGameFrame() + sp.GetFrameTimeOffset())
     local drawCloud, drawFire, drawBits = {}, {}, {}
@@ -792,9 +836,19 @@ function gadget:DrawWorld()
                 -- Bola api BAR: mengembang cepat (ease-out) lalu terus membesar pelan, tidak menyusut.
                 alpha = math.min(1, u * 30 + .3)
                 s = p.size * ((1 - (1 - math.min(1, u * 3.5))^3) * .85 + .15 + .12 * u)
+                if p.mekar then
+                    -- Api kejut v2 (demo): radius kR x (0,3 + 0,75 ease(t / 0,12 dtk) + 0,3 u). x1,35: mask shader
+                    -- hanya menampilkan ±74% diameter bola (uji Recoil 2026-12-01), supaya ukuran tampak = demo.
+                    s = 1.35 * p.size * (.3 + .75 * (1 - (1 - math.min(1, u * p.life / p.mekar))^3) + .3 * u)
+                end
                 kind = 3 + math.min(u, .99)
             end
-            gl.Uniform(fireUniform, alpha, kind, p.seed)
+            -- Api kejut menulis kedalaman selama fase api: tanpa ini AO layar (pasca_proses) menggelapkan tepi bangkai
+            -- di bawahnya sehingga siluet unit tampak menembus bola api (uji Recoil 2026-12-01). Fase asap (u >= 0,55)
+            -- kembali transparan supaya tepinya lembut.
+            local padat = p.mekar and u < .55
+            gl.Uniform(fireUniform, alpha, kind, padat and -(p.seed + 1) or p.seed)
+            gl.DepthMask(padat and true or false)
             gl.PushMatrix()
             gl.Translate(p.drawX,p.drawY,p.drawZ)
             gl.Scale(s,s*(p.kind==1 and 1.15 or .94),s)
@@ -802,6 +856,7 @@ function gadget:DrawWorld()
             gl.PopMatrix()
         end
         gl.Culling(false)
+        gl.DepthMask(false)
     end
     gl.UseShader(0)
     gl.Blending(GL.SRC_ALPHA, GL.ONE)

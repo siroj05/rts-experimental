@@ -64,6 +64,14 @@ Lihat `docs/tahapan.md`.
 **Sebelum berhenti (termasuk saat limit hampir habis):** tulis catatan di bagian 7 (paling atas): tanggal, agen, selesai, setengah jalan (file mana, langkah berikut persisnya), hasil uji, yang menunggu keputusan user. Commit hanya kalau user minta, dan hanya file milikmu.
 
 ## 7. Catatan sesi (terbaru di atas)
+### 2026-12-01, Claude — efek hancur v2 (unit dan bangunan)
+- User: "buatin efek hancur baru ... api kejut ... ribuan serpihan terlempar, buat demonya di blender" lalu "integrasikan ke game tanpa menguraangi grafis ledakan, harus sama ama di blender". Demo: `../blender-assets/fraksi-1/efek/ledakan-hancur-v2/` (`hancur_demo.py`, `profil-hancur.json`, `lembar-*.jpg`).
+- Game: `death()` di `LuaRules/Gadgets/efek_tempur_v2.lua` memakai resep demo (kilau, lampu, kilat tanah, cincin, api kejut inti + 7/11 lobus mekar 0,12 dtk, 22 debu krem, 8 asap gelap, +6 debu bangunan). Radius api: unit 3,8 m x skala, bangunan 0,55 x lebar tapak (synced kini mengirim lebar tapak).
+- Serpihan dan cangkang kejut di modul baru `LuaRules/Configs/efek_hancur_v2.lua`: 4.328 keping per unit, 9.556 per pabrik, instancing GPU tanpa state (hash `gl_InstanceID`, rumus gerak = geometry nodes demo, menempel ke `$heightmap`). Keping pudar 8 dtk (unit) / 12 dtk (bangunan); di demo tetap tergeletak.
+- Kompensasi billboard (diuji): bola api x1,35, awan debu/asap x1,6, debu dinaikkan 0,35x ukuran. Shader awan dapat nada `tone` 1..1,5 = debu krem. Api kejut padat di tengah (`fx.z` negatif) dan menulis depth selama fase api, supaya AO layar tidak menampakkan siluet bangkai.
+- Uji: hook pause-per-frame-demo di scratchpad (`.cache/uji-visual/hancur-*-v6`). Stres 40 vs 40 tank, 17 unit hancur: fps rata 156 (lama 164), min 111 (lama 119), 1600x900.
+- Sisa beda dengan demo: fase asap (+1 dtk) siluet bangkai masih samar terlihat lewat AO; debris kecil dari kamera RTS jauh terbaca sebagai bintik.
+
 ### 2026-12-01, Codex — penguatan regu serang dan menara 50 m
 
 - Regu siap berangkat dari tiga unit dengan kekuatan sesuai profil dan ancaman gugus yang terpantau di sektor depan. Regu yang menyusut ke bawah tiga unit atau kehilangan daya tempur mencari regu lebih kuat. Penggabungan di area aman memeriksa rute QTPFS per jenis gerak, panas sepanjang jalur, dan waktu tempuh. Anggota menyusul dengan perintah sendiri dan berpindah regu setelah tiba. Regu lemah yang aman dan belum menemukan pasangan setelah 22 detik kembali ke cadangan.
