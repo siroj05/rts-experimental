@@ -2,22 +2,33 @@ local hud = {}
 local sp = Spring
 local minArtileri = VFS.Include("gamedata/lontar.lua").jarakMin
 local elmoPerMeter = 8
--- Palet HUD = palet menu utama (LuaMenu/main.lua): olive gelap, krem "bone", aksen oranye (2026-11-26).
--- Aksen oranye hanya untuk yang interaktif/aktif; hijau zaitun untuk HP dan laju positif; besi baja, energi biru kabut.
+-- Tema gelap mengikuti HUD Sanctuary: Shattered Sun (✅ user 2026-12-03: "terapkan semuanya", setelah riset warna dari
+-- screenshot resmi Steam v0.0.54): panel hampir hitam semi-transparan, teks putih kebiruan, aksen biru, Energy
+-- biru-putih, Iron tembaga. Riwayat: tema putih–biru langit (Codex, pagi 2026-12-03) lalu kontras dinaikkan.
 local warna = {
-    bingkai = {0.27, 0.29, 0.24, 1},
-    garis = {0.20, 0.215, 0.18, 1},
-    panel = {0.095, 0.102, 0.09, 0.94},
-    lapis = {0.135, 0.145, 0.125, 1},
-    sorot = {0.19, 0.20, 0.17, 1},
-    gelap = {0.06, 0.064, 0.056, 1},
-    putih = {0.95, 0.90, 0.79, 1},
-    redup = {0.64, 0.64, 0.56, 1},
-    aksen = {0.94, 0.65, 0.39, 1},
-    sehat = {0.62, 0.76, 0.42, 1},
-    besi = {0.74, 0.77, 0.78, 1},
-    energi = {0.52, 0.74, 0.80, 1},
-    merah = {0.88, 0.45, 0.33, 1},
+    bingkai = {0.20, 0.23, 0.26, 1},
+    garis = {0.24, 0.28, 0.32, 1},
+    panel = {0.05, 0.06, 0.07, 0.88},
+    lapis = {0.10, 0.12, 0.14, 1},
+    sorot = {0.12, 0.31, 0.48, 1},
+    cekung = {0.16, 0.19, 0.22, 1},
+    tinta = {0.90, 0.90, 0.93, 1},
+    redup = {0.55, 0.61, 0.66, 1},
+    aksen = {0.24, 0.56, 0.84, 1},
+    sehat = {0.30, 0.78, 0.48, 1},
+    besi = {0.80, 0.56, 0.32, 1},
+    energi = {0.50, 0.74, 0.95, 1},
+    merah = {0.92, 0.30, 0.26, 1},
+    ikonBesi = {0.78, 0.50, 0.26, 1},
+    ikonBesiAtas = {0.95, 0.72, 0.45, 1},
+    ikonEnergi = {0.50, 0.76, 0.98, 1},
+}
+-- Warna tombol perintah per kategori (kode warna seperti grid perintah Sanctuary).
+local warnaKategori = {
+    gerak = {0.03, 0.44, 0.31, 1},
+    serang = {0.56, 0.07, 0.08, 1},
+    sikap = {0.13, 0.40, 0.66, 1},
+    antre = {0.55, 0.39, 0.20, 1},
 }
 local peran = {
     medium_tank = "Frontline tank", robot_insinyur = "Construction unit",
@@ -63,6 +74,7 @@ local order = {
 local layout, data, pilihan, aktivitas, kekurangan, rally
 local unitTerpilih, deskripsiPerintah = {}, {}
 local tab = "perintah"
+local gulir, gulirMaks = 0, 0 -- baris grid bangun yang digulir
 local targetPabrik, progresTerakhir, frameGerak
 local pesan, waktuPesan
 local aksi = {}
@@ -87,24 +99,11 @@ local function kotak(x, y, w, h, c)
     gl.Rect(x0, y0, math.max(x0 + 1, px(x + w)), math.max(y0 + 1, px(y + h)))
 end
 
-local function sudut(x, y, w, h, cut, c)
-    isi(c)
-    local x0, y0, x1, y1, k = px(x), px(y), px(x + w), px(y + h), px(cut)
-    gl.BeginEnd(GL.TRIANGLE_FAN, function()
-        gl.Vertex(x0, y0)
-        gl.Vertex(x1, y0)
-        gl.Vertex(x1, y1 - k)
-        gl.Vertex(x1 - k, y1)
-        gl.Vertex(x0 + k, y1)
-        gl.Vertex(x0, y1 - k)
-    end)
-end
-
 local function panel(r)
-    sudut(r.x, r.y - 2, r.w, r.h, 10, {0, 0, 0, .35})
-    sudut(r.x, r.y, r.w, r.h, 10, warna.bingkai)
-    sudut(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 9, warna.panel)
-    kotak(r.x + 10, r.y + r.h - 2, r.w - 20, 1, warna.garis)
+    kotak(r.x, r.y - 2, r.w, r.h, {0, 0, 0, .20})
+    kotak(r.x, r.y, r.w, r.h, warna.bingkai)
+    kotak(r.x + 1, r.y + 1, r.w - 2, r.h - 2, warna.panel)
+    kotak(r.x + 1, r.y + r.h - 3, r.w - 2, 2, warna.aksen)
 end
 
 local function lebarTeks(s, size, judul)
@@ -123,7 +122,7 @@ local function teks(s, x, y, size, c, align, max, judul)
         s = s:gsub("%s+$", "") .. "…"
     end
     local f = judul and fontJudul or fontIsi
-    local c2 = c or warna.putih
+    local c2 = c or warna.tinta
     if f then
         f:SetTextColor(c2[1], c2[2], c2[3], c2[4] or 1)
         f:Print(s, px(x), px(y), size * S, align or "")
@@ -138,7 +137,7 @@ local function judul(s, x, y, size, c, align, max)
 end
 
 local function bar(x, y, w, h, nilai, c)
-    kotak(x, y, w, h, warna.gelap)
+    kotak(x, y, w, h, warna.cekung)
     local n = math.min(1, math.max(0, nilai))
     if n > 0 then kotak(x, y, w * n, h, c) end
 end
@@ -165,20 +164,29 @@ local function tambahAksi(x, y, w, h, fungsi, petunjuk, def)
     aksi[#aksi + 1] = {x = x, y = y, w = w, h = h, fungsi = fungsi, petunjuk = petunjuk, def = def}
 end
 
+local KOLOM = 176 -- lebar kolom kiri (panel unit, sama dengan minimap)
+local M = 0 -- jarak tepi jendela (satuan layar 1280 × 720); 0 = panel menempel ke tepi
 local function panelPos(lebar, tinggi)
     if lebar == lebarLama and tinggi == tinggiLama then return end
     lebarLama, tinggiLama = lebar, tinggi
     local skala = math.min(lebar / 1280, tinggi / 720, 2.5)
     local w, h = lebar / skala, tinggi / skala
-    local petaW = 111 * math.min(1, Game.mapSizeX / Game.mapSizeZ)
-    local petaH = 111 * math.min(1, Game.mapSizeZ / Game.mapSizeX)
+    local ukuranPeta = 156
+    local petaW = ukuranPeta * math.min(1, Game.mapSizeX / Game.mapSizeZ)
+    local petaH = ukuranPeta * math.min(1, Game.mapSizeZ / Game.mapSizeX)
     layout = {
         skala = skala,
-        kiri = {x = 16, y = 14, w = 244, h = 144},
-        tengah = {x = 270, y = 14, w = w - 576, h = 144},
-        kanan = {x = w - 296, y = 14, w = 280, h = 144},
-        pertandingan = {x = (w - 494) / 2, y = h - 100, w = 494, h = 84},
-        peta = {x = w - 139 + (111 - petaW) / 2, y = 26 + (111 - petaH) / 2, w = petaW, h = petaH},
+        -- Panel menempel ke tepi jendela dan satu sama lain (✅ user 2026-12-03: "maksud gua jangan dikasih jarak
+        -- dengan tepi nya, dibuat menempel semua").
+        -- Semua panel unit ada di kolom kiri bawah selebar minimap; tidak ada panel tengah (acuan Sanctuary).
+        w = w, h = h,
+        -- Sumber daya dan skor ringkas (✅ user 2026-12-03: "hud yang tengah ... terlalu gede, mineral dibuat kolom
+        -- atas bawah dengan iconnya, dibuat kecil kecilan aja").
+        sumber = {x = w - M - 204, y = h - M - 50, w = 204, h = 50},
+        panelPeta = {x = M, y = h - M - 188, w = 176, h = 188},
+        pertandingan = {x = (w - 300) / 2, y = h - M - 42, w = 300, h = 42},
+        peta = {x = M + 10 + (ukuranPeta - petaW) / 2, y = h - M - 178 + (ukuranPeta - petaH) / 2,
+            w = petaW, h = petaH},
     }
     local m = layout.peta
     gl.ConfigMiniMap(math.floor(m.x * skala), math.floor(m.y * skala),
@@ -326,7 +334,7 @@ end
 
 local function bacasumber(tim, resource)
     local stok, _, pull, masuk, keluar = sp.GetTeamResources(tim, resource)
-    return {stok = stok or 0, net = (masuk or 0) - (keluar or 0),
+    return {stok = stok or 0, net = (masuk or 0) - (keluar or 0), masuk = masuk or 0, keluar = keluar or 0,
         perlu = math.max(0, (pull or 0) - (masuk or 0))}
 end
 
@@ -346,7 +354,7 @@ local function bacaAktivitas(unit, inBuild, frame)
         frameGerak = frame
     end
     targetPabrik, progresTerakhir = target, progres
-    aktivitas = {nama = def.humanName, progres = progres, sendiri = inBuild}
+    aktivitas = {nama = def.humanName, progres = progres, sendiri = inBuild, defId = def.id}
     kekurangan = nil
     if not inBuild then
         local m, e = data.besi, data.energi
@@ -418,12 +426,14 @@ function hud.Update()
             local aturRally = data.def and data.def.isFactory and item[1] == CMD.MOVE
             local nama = aturRally and "Rally Point" or item[2]
             local info = aturRally and "Choose where new units will move." or item[3]
-            data.perintah[#data.perintah + 1] = {id = item[1], nama = nama, info = info, state = state, desc = desc}
+            data.perintah[#data.perintah + 1] = {id = item[1], nama = nama, info = info, state = state, desc = desc,
+                indeks = item[4] and (tonumber(desc.params[1]) or 0) + 1, jumlahState = item[4] and #item[4]}
         end
     end
     if pilihan ~= pertama or (#data.bangun == 0 and tab == "bangun") then
         pilihan = pertama
-        tab = #data.bangun > 0 and "bangun" or "perintah"
+        tab = "perintah"
+        gulir = 0
     end
     bacaAktivitas(#unit == 1 and pertama, data.def and sp.GetUnitIsBeingBuilt(pertama), sp.GetGameFrame())
 end
@@ -443,11 +453,18 @@ function hud.DrawRally()
     end)
 end
 
+local jalurPotret = {}
 local function potret(def, x, y, side)
-    if not def or not peran[def.name] then return end
-    local name = def.name:gsub("_", "-")
+    if not def then return end
+    local path = jalurPotret[def.id]
+    if path == nil then
+        local file = "LuaUI/potret/" .. def.name:gsub("_", "-") .. ".png"
+        path = VFS.FileExists(file) and file or false
+        jalurPotret[def.id] = path
+    end
+    if not path then return end
     gl.Color(1, 1, 1, 1)
-    gl.Texture("LuaUI/potret/" .. name .. ".png")
+    gl.Texture(path)
     gl.TexRect(px(x), px(y), px(x + side), px(y + side))
     gl.Texture(false)
 end
@@ -469,7 +486,7 @@ peran.heavy_tank_f2, ikonUnit.heavy_tank_f2 = "Assault tank", "tank"
 local function simbol(def, x, y, side, c)
     local nama = def and ikonUnit[def.name]
     if not nama then return end
-    isi(c or warna.putih)
+    isi(c or warna.tinta)
     gl.Texture("icons/" .. nama .. ".png")
     gl.TexRect(px(x), px(y), px(x + side), px(y + side))
     gl.Texture(false)
@@ -486,42 +503,41 @@ end
 
 local function gambarPilihan(r, mx, my)
     panel(r)
-    local x, y = r.x + 14, r.y
-    judul("SELECTION", x, y + 121, 11, warna.redup)
-    if not data.unit then
-        judul("Select a unit", x, y + 78, 22)
-        teks("Click or drag to select.", x, y + 49, 12, warna.redup)
-        return
-    end
-
+    local x, y = r.x + 10, r.y
     local def, jumlah = data.def, data.jumlah
     if def then
-        sudut(x, y + 24, 72, 77, 5, warna.gelap)
-        for i = 1, 4 do kotak(x + 7, y + 31 + i * 13, 58, 1, warna.panel) end
-        potret(def, x + 2, y + 26, 68)
-        judul(def.humanName, x + 83, y + 83, 19, nil, nil, 132)
-        teks(peran[def.name] or "", x + 83, y + 65, 12, warna.redup, nil, 132)
-        teks(angka(data.hp) .. " / " .. angka(data.maks) .. " HP", x + 83, y + 48, 11, warna.putih)
-        bar(x + 83, y + 33, 132, 6, data.hp / math.max(1, data.maks),
-            data.hp < data.maks * 0.35 and warna.merah or warna.sehat)
+        kotak(x, y + 10, 58, 58, warna.bingkai)
+        kotak(x + 1, y + 11, 56, 56, warna.lapis)
+        potret(def, x + 2, y + 12, 54)
+        local tx, lebar = x + 66, r.w - 86
+        judul(def.humanName, tx, y + r.h - 24, 15, nil, nil, lebar)
+        teks(peran[def.name] or peran[def.customParams.dasar] or "", tx, y + r.h - 38, 10.5, warna.redup, nil, lebar)
+        if aktivitas and aktivitas.sendiri then
+            teks(string.format("Building %d%%", aktivitas.progres * 100), tx, y + 30, 10.5, warna.tinta, nil, lebar)
+            bar(tx, y + 22, lebar, 4, aktivitas.progres, warna.aksen)
+        else
+            teks(angka(data.hp) .. " / " .. angka(data.maks) .. " HP", tx, y + 30, 10.5, warna.tinta, nil, lebar)
+            bar(tx, y + 22, lebar, 4, data.hp / math.max(1, data.maks),
+                data.hp < data.maks * 0.35 and warna.merah or warna.sehat)
+        end
         local rentang = rentangSenjata(def)
-        if rentang then teks(rentang, x + 83, y + 16, 11, warna.aksen, nil, 132) end
+        if rentang then teks(rentang, tx, y + 8, 10, warna.aksen, nil, lebar) end
         return
     end
 
-    judul(jumlah .. " units", x, y + 94, 22)
-    teks(angka(data.hp) .. " / " .. angka(data.maks) .. " HP", x, y + 76, 11, warna.redup)
-    bar(x, y + 65, 216, 4, data.hp / math.max(1, data.maks), warna.sehat)
+    judul(jumlah .. " units", x, y + r.h - 24, 15)
+    teks(angka(data.hp) .. " / " .. angka(data.maks) .. " HP", x, y + r.h - 38, 10.5, warna.redup)
+    bar(x, y + r.h - 46, r.w - 20, 3, data.hp / math.max(1, data.maks), warna.sehat)
     local jenis = {}
     for id in pairs(data.jenis) do jenis[#jenis + 1] = id end
     table.sort(jenis)
-    local jarak = math.min(36, 216 / #jenis)
+    local jarak = math.min(31, (r.w - 20) / #jenis)
     for i, id in ipairs(jenis) do
         local bx = x + (i - 1) * jarak
-        local item = {x = bx, y = y + 18, w = jarak - 3, h = 37}
-        sudut(bx, item.y, item.w, item.h, 4, dalam(item, mx, my) and warna.sorot or warna.lapis)
-        potret(UnitDefs[id], bx + 1, item.y + 7, item.w - 3)
-        teks(tostring(data.jenis[id]), bx + item.w - 4, y + 22, 10, nil, "ro")
+        local item = {x = bx, y = y + 8, w = jarak - 3, h = 36}
+        kotak(bx, item.y, item.w, item.h, dalam(item, mx, my) and warna.sorot or warna.lapis)
+        potret(UnitDefs[id], bx + 1, item.y + 8, item.w - 2)
+        teks(tostring(data.jenis[id]), bx + item.w - 3, item.y + 2, 9.5, nil, "r")
         local def = UnitDefs[id]
         local rentang = rentangSenjata(def)
         local detail = def.humanName .. (rentang and (" · " .. rentang) or "")
@@ -538,90 +554,164 @@ local function klikPerintah(item, button)
     waktuCek = 0
 end
 
-local function tombolTab(x, y, w, nama, key, mx, my)
-    local area = {x = x, y = y, w = w, h = 24}
-    sudut(x, y, w, 24, 4, tab == key and warna.lapis or (dalam(area, mx, my) and warna.lapis or warna.panel))
-    judul(nama, x + 10, y + 7, 13, tab == key and warna.aksen or warna.redup)
-    if tab == key then kotak(x + 5, y, w - 10, 2, warna.aksen) end
-    tambahAksi(x, y, w, 24, function() tab = key end)
+local function lingkaran(cx, cy, r, c)
+    isi(c)
+    gl.BeginEnd(GL.TRIANGLE_FAN, function()
+        gl.Vertex(px(cx), px(cy))
+        for i = 0, 32 do
+            local a = i / 32 * 2 * math.pi
+            gl.Vertex(px(cx + math.cos(a) * r), px(cy + math.sin(a) * r))
+        end
+    end)
 end
 
-local function gambarTombol(r, mx, my)
-    if not data.unit then return end
-    panel(r)
-    local x, y, w = r.x + 13, r.y, r.w - 26
-    tombolTab(x, y + 110, 98, "Orders", "perintah", mx, my)
-    if #data.bangun > 0 then
-        tombolTab(x + 105, y + 110, 106, data.pabrik and "Production" or "Build", "bangun", mx, my)
-    end
-    kotak(x, y + 106, w, 1, warna.bingkai)
+local function terang(c, k)
+    return {c[1] + (1 - c[1]) * k, c[2] + (1 - c[2]) * k, c[3] + (1 - c[3]) * k, 1}
+end
 
-    local list = (tab == "bangun") and data.bangun or data.perintah
-    local dua = #list > 7 or (tab == "bangun" and #list * 104 + (#list - 1) * 4 > w)
-    local kolom = dua and math.ceil(#list / 2) or math.max(1, #list)
+-- Tombol bulat berikon (ikon dari tools/buat_ikon_perintah.py), seperti grid perintah Sanctuary.
+local function tombolBulat(cx, cy, r, ikon, dasar, sorot, cincin, mati)
+    if cincin then lingkaran(cx, cy, r + 2, cincin) end
+    lingkaran(cx, cy, r, mati and warna.cekung or (sorot and terang(dasar, .25) or dasar))
+    isi(mati and warna.redup or {1, 1, 1, 1})
+    gl.Texture("LuaUI/ikon_perintah/" .. ikon .. ".png")
+    local s = r * 1.15
+    gl.TexRect(px(cx - s / 2), px(cy - s / 2), px(cx + s / 2), px(cy + s / 2))
+    gl.Texture(false)
+end
+
+local ikonPerintah = {
+    [CMD.MOVE] = "move", [CMD.ATTACK] = "attack", [CMD.FIGHT] = "fight", [CMD.PATROL] = "patrol",
+    [CMD.GUARD] = "guard", [CMD.REPAIR] = "repair", [CMD.RECLAIM] = "reclaim", [CMD.STOP] = "stop",
+    [CMD.WAIT] = "wait", [CMD.ONOFF] = "onoff", [CMD.FIRE_STATE] = "fire_state", [CMD.MOVE_STATE] = "move_state",
+    [CMD.REPEAT] = "repeat",
+}
+local kategoriPerintah = {
+    [CMD.MOVE] = "gerak", [CMD.FIGHT] = "gerak", [CMD.PATROL] = "gerak", [CMD.GUARD] = "gerak",
+    [CMD.ATTACK] = "serang", [CMD.FIRE_STATE] = "sikap", [CMD.MOVE_STATE] = "sikap", [CMD.ONOFF] = "sikap",
+}
+
+-- Grid bangun ala BAR (✅ user 2026-12-03: "gaperlu pake nama sama harga, gaperlu pake card juga, langsung foto2
+-- bergrid list unit, kalau banyak bisa scroll kebawah, setiap mouse hover dikasih tau harganya", lalu "dibuat 3 baris
+-- kekanan maksimal, trus bisa scroll kebawah, hud selection vehicle factorynya hapus aja, langsung aja diisi list unit
+-- trus atasnya label vehicle factory"). Nama unit terpilih + potret 3 kolom, 2 baris terlihat. Nama dan harga
+-- muncul sebagai petunjuk saat hover, info lengkap tetap muncul setelah 1 detik.
+local function gambarDaftarBangun(r, mx, my)
+    panel(r)
+    local list = data.bangun
     local _, cmdAktif = sp.GetActiveCommand()
-    for i, item in ipairs(list) do
-        local lebar = math.min(tab == "bangun" and 210 or 110, (w - (kolom - 1) * 4) / kolom)
-        local bx = x + ((i - 1) % kolom) * (lebar + 4)
-        local by = dua and (i <= kolom and y + 68 or y + 33) or y + 34
-        local tinggi = dua and 30 or 63
-        local dipilih = cmdAktif == item.id
-        local rBtn = {x = bx, y = by, w = lebar, h = tinggi}
-        local sorot = dalam(rBtn, mx, my)
-        local dasar = item.desc.disabled and warna.gelap or (sorot and warna.sorot or warna.lapis)
-        sudut(bx, by, lebar, tinggi, 5, dasar)
-        if dipilih then kotak(bx + 4, by, lebar - 8, 2, warna.aksen) end
-        local bantuan = item.info
-        if item.def and dua then
-            local def = item.def
-            potret(def, bx + 2, by + 3, 24)
-            local adaSimbol = ikonUnit[def.name] and def.speed > 0
-            judul(sandi[def.name] and sandi[def.name][1] or def.humanName, bx + 30, by + 16, 11.5, nil, nil,
-                lebar - 33 - (adaSimbol and 15 or 0))
-            if adaSimbol then simbol(def, bx + lebar - 16, by + 15, 12, warna.redup) end
-            teks(ringkas(def.metalCost), bx + 30, by + 4, 9.5, warna.besi)
-            teks(ringkas(def.energyCost), bx + 30 + lebarTeks(ringkas(def.metalCost), 9.5) + 6, by + 4, 9.5, warna.energi)
-            bantuan = def.tooltip or def.humanName
-        elseif item.def then
-            local def = item.def
-            sudut(bx + 5, by + 5, 51, tinggi - 10, 4, warna.gelap)
-            potret(def, bx + 6, by + 6, 48)
-            judul(sandi[def.name] and sandi[def.name][1] or def.humanName, bx + 62, by + 41, 15, nil, nil, lebar - 68)
-            teks(angka(def.metalCost) .. " iron", bx + 62, by + 23, 11, warna.besi)
-            teks(angka(def.energyCost) .. " energy", bx + 62, by + 9, 11, warna.energi)
-            local count = data.antrean[-item.id]
-            if count and count > 0 then
-                kotak(bx + 35, by + 7, 19, 15, warna.aksen)
-                teks(tostring(count), bx + 44.5, by + 10, 10, warna.gelap, "c")
-            end
-            bantuan = def.tooltip or def.humanName
-        else
-            teks(item.nama, bx + lebar / 2, by + (dua and (item.state and 15 or 10) or 36),
-                13, item.desc.disabled and warna.redup or warna.putih, "c", lebar - 10)
-            if item.state then
-                teks(item.state, bx + lebar / 2, by + (dua and 4 or 18), 10, warna.aksen, "c")
+    local kolom, celah, lebarGulir = 3, 4, 6
+    local x = r.x + 10
+    local w = r.w - 20
+    local sisi = math.floor((w - lebarGulir - (kolom - 1) * celah) / kolom)
+    local nama = data.def and data.def.humanName or (data.jumlah .. " units")
+    local atas = r.y + r.h
+    -- Pabrik tanpa panel perintah (✅ user 2026-12-03: "iya sembunyiin aja"): Repeat dan Wait jadi tombol bulat kecil
+    -- di kepala panel; rally tetap lewat klik kanan tanah, stance memakai bawaan.
+    local kananTombol = x + w
+    if data.pabrik then
+        for _, id in ipairs({CMD.REPEAT, CMD.WAIT}) do
+            for _, item in ipairs(data.perintah) do
+                if item.id == id then
+                    local rad = 9
+                    local cx, cy = kananTombol - rad, atas - 17
+                    local area = {x = cx - rad, y = cy - rad, w = 2 * rad, h = 2 * rad}
+                    kananTombol = area.x - 5
+                    local nyala = item.state == "On"
+                    tombolBulat(cx, cy, rad, ikonPerintah[id], warnaKategori.antre, dalam(area, mx, my),
+                        nyala and warna.aksen or nil)
+                    local bantuan = id == CMD.REPEAT and ("Repeat " .. (nyala and "on" or "off") .. ": loop the production queue")
+                        or "Wait: pause or resume production"
+                    tambahAksi(area.x, area.y, area.w, area.h, function(button) klikPerintah(item, button) end, bantuan)
+                end
             end
         end
-        tambahAksi(bx, by, lebar, tinggi, function(button) klikPerintah(item, button) end, bantuan, item.def)
     end
-
-    if aktivitas then
-        local judul = aktivitas.sendiri and "Under construction" or aktivitas.nama
-        teks(judul, x, y + 15, 12, nil, nil, w * .4)
-        bar(x + w * .43, y + 13, w * .40, 6, aktivitas.progres, kekurangan and warna.besi or warna.aksen)
-        teks(string.format("%d%%", aktivitas.progres * 100), x + w * .975, y + 12, 11, warna.putih, "r")
-    elseif #list == 0 then
-        teks("No orders available for this unit.", x, y + 66, 13, warna.redup)
-    elseif tab == "bangun" then
-        local bantuan = data.pabrik and "Click to queue · Right-click card to remove · Right-click ground to rally"
-            or "Select a building, then choose a site · R Rotate"
-        teks(bantuan, x, y + 15, 11, warna.redup)
-    end
+    judul(nama, x, atas - 22, 15, warna.tinta, nil, kananTombol - x - 4)
     local total = 0
     for _, jumlah in pairs(data.antrean) do total = total + jumlah end
-    if kekurangan or total > 0 then
-        local label = kekurangan or ("Queue " .. total)
-        teks(label, x + w - 4, y + 118, 12, kekurangan and warna.besi or warna.redup, "r", w * .55)
+    local status = kekurangan
+        or (aktivitas and not aktivitas.sendiri and (aktivitas.nama .. string.format(" %d%%", aktivitas.progres * 100)))
+        or (data.pabrik and "Idle" or "Build")
+    if total > 0 then status = status .. " · Queue " .. total end
+    teks(status, x, atas - 36, 10, kekurangan and warna.merah or warna.redup, nil, w)
+    local area = {x = x, y = r.y + 8, w = w, h = r.h - 50}
+    local tampil = math.max(1, math.floor((area.h + celah) / (sisi + celah)))
+    gulirMaks = math.max(0, math.ceil(#list / kolom) - tampil)
+    gulir = math.max(0, math.min(gulir, gulirMaks))
+    layout.grid = area
+    for i, item in ipairs(list) do
+        local baris = math.floor((i - 1) / kolom) - gulir
+        if baris >= 0 and baris < tampil then
+            local def = item.def
+            local bx = x + ((i - 1) % kolom) * (sisi + celah)
+            local by = area.y + area.h - sisi - baris * (sisi + celah)
+            local rBtn = {x = bx, y = by, w = sisi, h = sisi}
+            local sorot = dalam(rBtn, mx, my)
+            local dipilih = cmdAktif == item.id
+            kotak(bx, by, sisi, sisi, (sorot or dipilih) and warna.aksen or warna.bingkai)
+            kotak(bx + 1, by + 1, sisi - 2, sisi - 2, item.desc.disabled and warna.cekung or warna.lapis)
+            potret(def, bx + 2, by + 2, sisi - 4)
+            if item.desc.disabled then kotak(bx + 1, by + 1, sisi - 2, sisi - 2, {0, 0, 0, .55}) end
+            if sorot or dipilih then kotak(bx + 1, by + 1, sisi - 2, 2, warna.aksen) end
+            if aktivitas and not aktivitas.sendiri and def and aktivitas.defId == def.id then
+                bar(bx + 3, by + 3, sisi - 6, 3, aktivitas.progres, kekurangan and warna.merah or warna.aksen)
+            end
+            local count = data.antrean[-item.id]
+            if count and count > 0 then
+                local label = tostring(count)
+                local countW = math.max(15, lebarTeks(label, 10) + 6)
+                kotak(bx + sisi - countW - 2, by + sisi - 16, countW, 14, warna.aksen)
+                judul(label, bx + sisi - countW * .5 - 2, by + sisi - 13, 10.5, {1, 1, 1, 1}, "c")
+            end
+            local namaUnit = def and (sandi[def.name] and sandi[def.name][1] or def.humanName) or item.nama
+            local harga = def and (" · " .. angka(def.metalCost) .. " iron · " .. angka(def.energyCost) .. " energy") or ""
+            tambahAksi(bx, by, sisi, sisi, function(button) klikPerintah(item, button) end, namaUnit .. harga, def)
+        end
+    end
+    if gulirMaks > 0 then
+        local tinggi = area.h * tampil / (tampil + gulirMaks)
+        kotak(x + w - 3, area.y, 3, area.h, warna.cekung)
+        kotak(x + w - 3, area.y + area.h - tinggi - (area.h - tinggi) * gulir / gulirMaks, 3, tinggi, warna.aksen)
+    end
+end
+
+function hud.MouseWheel(up)
+    if not layout or not layout.grid or not (data and data.unit) then return false end
+    local mx, my = sp.GetMouseState()
+    if not dalam(layout.grid, mx / layout.skala, my / layout.skala) then return false end
+    gulir = math.max(0, math.min(gulirMaks, gulir + (up and -1 or 1)))
+    return true
+end
+
+-- Grid perintah: tombol bulat berikon 5 kolom tanpa teks; nama, status, dan penjelasan ada di petunjuk hover.
+-- Sikap berlapis (Fire/Move Stance) memakai titik status di bawah ikon, sakelar On/Off memakai cincin biru.
+local KOLOM_PERINTAH, RAD_PERINTAH, LANGKAH_PERINTAH = 5, 15, 32
+local function tinggiPerintah(n)
+    return math.ceil(n / KOLOM_PERINTAH) * LANGKAH_PERINTAH + 14
+end
+
+local function gambarPerintah(r, mx, my)
+    panel(r)
+    local _, cmdAktif = sp.GetActiveCommand()
+    local rad = RAD_PERINTAH
+    for i, item in ipairs(data.perintah) do
+        local c, b = (i - 1) % KOLOM_PERINTAH, math.floor((i - 1) / KOLOM_PERINTAH)
+        local cx = r.x + 9 + rad + c * LANGKAH_PERINTAH
+        local cy = r.y + r.h - 9 - rad - b * LANGKAH_PERINTAH
+        local area = {x = cx - rad, y = cy - rad, w = 2 * rad, h = 2 * rad}
+        local nyala = item.state == "On"
+        local cincin = (cmdAktif == item.id and warna.tinta) or (nyala and warna.aksen) or nil
+        tombolBulat(cx, cy, rad, ikonPerintah[item.id] or "stop", warnaKategori[kategoriPerintah[item.id] or "antre"],
+            dalam(area, mx, my), cincin, item.desc.disabled)
+        if item.indeks and item.jumlahState and item.jumlahState > 2 then
+            for k = 1, item.jumlahState do
+                lingkaran(cx - (item.jumlahState - 1) * 3 + (k - 1) * 6, cy - rad + 4, 1.7,
+                    k <= item.indeks and {1, 1, 1, 1} or {1, 1, 1, .3})
+            end
+        end
+        local petunjuk = item.nama .. (item.state and (": " .. item.state) or "") .. "  ·  " .. item.info
+        tambahAksi(area.x, area.y, area.w, area.h, function(button) klikPerintah(item, button) end, petunjuk)
     end
 end
 
@@ -631,30 +721,70 @@ local function gambarPesan()
         pesan = nil
         return
     end
-    local r = layout.tengah
-    local w = math.min(r.w, lebarTeks(pesan, 13) + 24)
-    sudut(r.x, 168, w, 28, 5, warna.gelap)
-    teks(pesan, r.x + 12, 177, 13, warna.besi, nil, w - 24)
+    local w = math.min(layout.w - 2 * KOLOM, lebarTeks(pesan, 13) + 24)
+    local x = (layout.w - w) / 2
+    panel({x = x, y = 10, w = w, h = 28})
+    teks(pesan, x + 12, 19, 13, warna.tinta, nil, w - 24)
 end
 
-local function gambarStok(dataStok, nama, x, y, w, c)
-    kotak(x, y, w, 52, warna.lapis)
-    kotak(x, y + 7, 2, 38, c)
-    judul(nama, x + 9, y + 35, 13, c)
-    teks(laju(dataStok.net), x + w - 7, y + 36, 10, dataStok.net < 0 and warna.merah or warna.sehat, "r")
-    judul(angka(dataStok.stok), x + 9, y + 15, 18)
+local function segitiga(titik, c)
+    isi(c)
+    gl.BeginEnd(GL.TRIANGLES, function()
+        for i = 1, #titik, 2 do gl.Vertex(px(titik[i]), px(titik[i + 1])) end
+    end)
 end
 
-local function gambarKanan(r)
+-- Ikon 14 × 14: batang besi (trapesium) dan petir energi.
+local function ikonBesi(x, y)
+    segitiga({x, y + 2, x + 14, y + 2, x + 11, y + 10, x, y + 2, x + 11, y + 10, x + 3, y + 10}, warna.ikonBesi)
+    kotak(x + 3, y + 10, 8, 2, warna.ikonBesiAtas)
+end
+
+local function ikonEnergi(x, y)
+    segitiga({x + 9, y + 14, x + 2, y + 6, x + 7, y + 6, x + 7, y + 8, x + 12, y + 8, x + 4, y}, warna.ikonEnergi)
+end
+
+-- Indikator sumber daya bergaya blok (✅ user 2026-12-03: "punya dia bagus indicator mineralnya", lalu "terapin tapi
+-- pakai warna kita saat ini"; acuan indikator Sanctuary: Shattered Sun). Per baris blok rata tanpa bingkai:
+-- ikon | pemasukan | pemakaian | stok + segitiga arah saldo (hijau naik, merah turun).
+local blokSumber = {
+    ikon = {0.05, 0.06, 0.07, 0.92},
+    masuk = {0.12, 0.31, 0.48, 0.92},
+    keluar = {0.16, 0.19, 0.22, 0.92},
+    stok = {0.09, 0.11, 0.13, 0.92},
+}
+local function gambarStok(d, nama, ikon, x, y)
+    local t = 24
+    kotak(x, y, 24, t, blokSumber.ikon)
+    ikon(x + 5, y + 5)
+    kotak(x + 24, y, 46, t, blokSumber.masuk)
+    teks(string.format("+%.1f", d.masuk), x + 47, y + 7, 11, warna.tinta, "c", 42)
+    kotak(x + 70, y, 46, t, blokSumber.keluar)
+    teks(string.format("-%.1f", d.keluar), x + 93, y + 7, 11, warna.redup, "c", 42)
+    kotak(x + 116, y, 88, t, blokSumber.stok)
+    judul(angka(d.stok), x + 124, y + 5, 15, warna.tinta, nil, 58)
+    local cx, cy = x + 193, y + t / 2
+    if d.net >= 0 then
+        segitiga({cx - 5, cy - 3, cx + 5, cy - 3, cx, cy + 4}, warna.sehat)
+    else
+        segitiga({cx - 5, cy + 3, cx, cy - 4, cx + 5, cy + 3}, warna.merah)
+    end
+    tambahAksi(x, y, 204, t, function() end, string.format("%s: +%.1f income · -%.1f usage · net %s · %s in stock",
+        nama, d.masuk, d.keluar, laju(d.net), angka(d.stok)))
+end
+
+local function gambarSumber(r)
+    gambarStok(data.besi, "Iron", ikonBesi, r.x, r.y + 26)
+    gambarStok(data.energi, "Energy", ikonEnergi, r.x, r.y)
+    kotak(r.x, r.y + 24, r.w, 2, {0.03, 0.04, 0.05, 0.92})
+end
+
+local function gambarPeta(r)
     panel(r)
-    local x, y = r.x + 12, r.y
-    judul("RESOURCES", x, y + 123, 11, warna.redup)
-    judul("MAP", r.x + 158, y + 127, 11, warna.redup)
-    gambarStok(data.besi, "Iron", x, y + 63, 134, warna.besi)
-    gambarStok(data.energi, "Energy", x, y + 8, 134, warna.energi)
+    judul("MAP", r.x + 10, r.y + r.h - 17, 11, warna.redup)
     local m = layout.peta
-    kotak(m.x - 2, m.y - 2, m.w + 4, m.h + 4, warna.bingkai)
-    kotak(m.x, m.y, m.w, m.h, warna.gelap)
+    kotak(m.x - 1, m.y - 1, m.w + 2, m.h + 2, warna.bingkai)
+    kotak(m.x, m.y, m.w, m.h, warna.cekung)
 end
 
 local function gambarDeathmatch(r, ekonomi, warnaTim)
@@ -662,45 +792,47 @@ local function gambarDeathmatch(r, ekonomi, warnaTim)
     local x, y, w = r.x, r.y, r.w
     local tengah = x + w * .5
     local detik = math.floor(sp.GetGameFrame() / Game.gameSpeed)
-    judul("DEATHMATCH", tengah, y + 62, 13, warna.putih, "c")
-    teks(string.format("%02d:%02d", math.floor(detik / 60), detik % 60), tengah, y + 46, 11, warna.redup, "c")
+    judul("DEATHMATCH", tengah, y + 23, 12, warna.tinta, "c")
+    teks(string.format("%02d:%02d", math.floor(detik / 60), detik % 60), tengah, y + 9, 11, warna.redup, "c")
     for tim = 0, 1 do
         local c = warnaTim[tim]
         local hidup = sp.GetGameRulesParam("deathmatch_sisa_" .. tim) or 0
         local awal = math.max(1, sp.GetGameRulesParam("deathmatch_awal_" .. tim) or 1)
-        local kiri = tim == 0 and x + 13 or x + w - 127
-        judul(tim == 0 and "BLUE" or "RED", kiri + 57, y + 66, 11, c, "c")
-        judul(ekonomi and string.format("%d / %d", hidup, awal) or tostring(hidup), kiri + 57, y + 45, 21, warna.putih, "c")
-        bar(kiri, y + 38, 114, 3, math.min(1, hidup / awal), c)
+        local kiri = tim == 0 and x + 10 or x + w - 100
+        kotak(tim == 0 and x + 1 or x + w - 5, y + 1, 4, r.h - 2, c)
+        teks(tim == 0 and "TEAM 1" or "TEAM 2", kiri + 45, y + 26, 10, warna.redup, "c")
+        judul(ekonomi and string.format("%d / %d", hidup, awal) or tostring(hidup), kiri + 45, y + 9, 16, warna.tinta, "c")
+        bar(kiri, y + 5, 90, 2, math.min(1, hidup / awal), c)
     end
-    teks(ekonomi and "Destroy every enemy Command Core" or "Eliminate every enemy unit",
-        tengah, y + 15, 11, warna.redup, "c")
+    tambahAksi(x, y, w, r.h, function() end,
+        ekonomi and "Destroy every enemy Command Core" or "Eliminate every enemy unit")
 end
 
-local function gambarHasil(hasil, ekonomi, warnaTim, w, h)
+local function gambarHasil(hasil, ekonomi, w, h, warnaTimHasil)
     layout.hasil = nil
     if not hasil or hasil == -1 then return end
     local x, y = w * .5 - 180, h * .54 - 71
     local r = {x = x, y = y, w = 360, h = 146}
     layout.hasil = r
     panel(r)
-    local caption = hasil == -2 and "Match drawn" or (hasil == 0 and "Blue wins" or "Red wins")
+    local caption = hasil == -2 and "Match drawn" or (hasil == 0 and "Team 1 wins" or "Team 2 wins")
     local a = sp.GetGameRulesParam("deathmatch_sisa_0") or 0
     local b = sp.GetGameRulesParam("deathmatch_sisa_1") or 0
-    judul(caption, x + 180, y + 103, 30, warnaTim[hasil] or warna.putih, "c")
+    if hasil == 0 or hasil == 1 then kotak(x + 1, y + r.h - 5, r.w - 2, 4, warnaTimHasil[hasil]) end
+    judul(caption, x + 180, y + 103, 30, warna.tinta, "c")
     local label = ekonomi and "Command Cores left" or "Units left"
-    teks(string.format("%s  Blue %d  /  %d Red", label, a, b), x + 180, y + 77, 15, warna.redup, "c")
+    teks(string.format("%s  Team 1 %d  /  %d Team 2", label, a, b), x + 180, y + 77, 15, warna.redup, "c")
     if mulaiUlang then
         local bx = kembaliMenu and x + 23 or x + 111
-        sudut(bx, y + 22, 138, 34, 4, warna.aksen)
-        teks("Play Again", bx + 69, y + 33, 15, warna.gelap, "c")
+        kotak(bx, y + 22, 138, 34, warna.sorot)
+        teks("Play Again", bx + 69, y + 33, 15, warna.tinta, "c")
         tambahAksi(bx, y + 22, 138, 34, function(button)
             if button == 1 then mulaiUlang() end
         end)
     end
     if kembaliMenu then
-        sudut(x + 173, y + 22, 164, 34, 4, warna.lapis)
-        teks("Back to Skirmish", x + 255, y + 33, 15, warna.putih, "c")
+        kotak(x + 173, y + 22, 164, 34, warna.lapis)
+        teks("Back to Skirmish", x + 255, y + 33, 15, warna.tinta, "c")
         tambahAksi(x + 173, y + 22, 164, 34, function(button)
             if button == 1 then kembaliMenu() end
         end)
@@ -710,7 +842,12 @@ end
 -- Info kartu produksi (hover 1 detik, keputusan user 2026-11-26): nama, tipe, statistik singkat.
 local hoverDef, hoverMulai
 local function satu(v) return (string.format("%.1f", v):gsub("%.0$", "")) end
-local function infoKartu(def, hit, lebarLayar)
+local function dalamKolom(hit)
+    local x, y = hit.x + 1, hit.y + 1
+    return (layout.kiriAktif and dalam(layout.kiriAktif, x, y)) or (layout.perintahP and dalam(layout.perintahP, x, y))
+end
+
+local function infoKartu(def, hit, lebarLayar, tinggiLayar)
     local baris = {}
     local function tambah(kiri, kanan, c) baris[#baris + 1] = {kiri, kanan, c} end
     local armor = namaArmor[def.armorType]
@@ -737,15 +874,13 @@ local function infoKartu(def, hit, lebarLayar)
     tambah("Build time", satu(def.buildTime / 30) .. " s")
     local nama = sandi[def.name] and sandi[def.name][2] or def.humanName
     local w0, h = 236, 52 + #baris * 15
-    local x = math.max(8, math.min(hit.x + hit.w / 2 - w0 / 2, lebarLayar - w0 - 8))
-    local y = layout.tengah.y + layout.tengah.h + 10
-    sudut(x, y - 2, w0, h, 6, {0, 0, 0, .35})
-    sudut(x, y, w0, h, 6, warna.bingkai)
-    sudut(x + 1, y + 1, w0 - 2, h - 2, 5, warna.panel)
+    local x = dalamKolom(hit) and KOLOM + 6 or math.max(8, math.min(hit.x + hit.w / 2 - w0 / 2, lebarLayar - w0 - 8))
+    local y = math.max(4, math.min(hit.y + hit.h - h, tinggiLayar - h - 4))
+    panel({x = x, y = y, w = w0, h = h})
     kotak(x + 1, y + h - 3, w0 - 2, 2, warna.aksen)
     local geser = ikonUnit[def.name] and 22 or 0
     simbol(def, x + 10, y + h - 25, 18, warna.aksen)
-    judul(nama, x + 12 + geser, y + h - 22, 15, warna.putih, nil, w0 - 24 - geser)
+    judul(nama, x + 12 + geser, y + h - 22, 15, warna.tinta, nil, w0 - 24 - geser)
     local tipe = (def.tooltip and def.tooltip ~= "" and def.tooltip ~= def.humanName) and def.tooltip or peran[def.name] or ""
     teks((sandi[def.name] and (def.humanName .. " · ") or "") .. tipe, x + 12, y + h - 38, 10.5,
         warna.redup, nil, w0 - 24)
@@ -753,7 +888,7 @@ local function infoKartu(def, hit, lebarLayar)
     for i, b in ipairs(baris) do
         local by = y + h - 47 - i * 15
         teks(b[1], x + 12, by, 10.5, warna.redup)
-        teks(b[2], x + w0 - 12, by, 10.5, b[3] or warna.putih, "r", w0 - 90)
+        teks(b[2], x + w0 - 12, by, 10.5, b[3] or warna.tinta, "r", w0 - 90)
     end
 end
 
@@ -765,14 +900,28 @@ function hud.Draw(lebar, tinggi, ekonomi, warnaTim)
     local mx, my = sp.GetMouseState()
     mx, my = mx / s, my / s
     aksi = {}
-    gambarPilihan(layout.kiri, mx, my)
-    gambarTombol(layout.tengah, mx, my)
-    gambarKanan(layout.kanan)
+    layout.grid, layout.kiriAktif, layout.perintahP = nil, nil, nil
+    if data.unit then
+        local bawah = 0
+        if not data.pabrik and #data.perintah > 0 then
+            layout.perintahP = {x = 0, y = 0, w = KOLOM, h = tinggiPerintah(#data.perintah)}
+            bawah = layout.perintahP.h
+        end
+        layout.kiriAktif = {x = 0, y = bawah, w = KOLOM, h = #data.bangun > 0 and 150 or 100}
+        if #data.bangun > 0 then
+            gambarDaftarBangun(layout.kiriAktif, mx, my)
+        else
+            gambarPilihan(layout.kiriAktif, mx, my)
+        end
+        if layout.perintahP then gambarPerintah(layout.perintahP, mx, my) end
+    end
+    gambarPeta(layout.panelPeta)
+    gambarSumber(layout.sumber)
     gambarDeathmatch(layout.pertandingan, ekonomi, warnaTim)
     gl.Color(1, 1, 1, 1)
     gl.DrawMiniMap()
 
-    gambarHasil(sp.GetGameRulesParam("deathmatch_pemenang"), ekonomi, warnaTim, lebar / s, tinggi / s)
+    gambarHasil(sp.GetGameRulesParam("deathmatch_pemenang"), ekonomi, lebar / s, tinggi / s, warnaTim)
     gambarPesan()
     gl.Color(1, 1, 1, 1)
 
@@ -782,7 +931,7 @@ function hud.Draw(lebar, tinggi, ekonomi, warnaTim)
             adaHover = true
             if hoverDef ~= hit.def.id then hoverDef, hoverMulai = hit.def.id, sp.GetTimer() end
             if sp.DiffTimers(sp.GetTimer(), hoverMulai) >= 1 then
-                infoKartu(hit.def, hit, lebar / s)
+                infoKartu(hit.def, hit, lebar / s, tinggi / s)
                 break
             end
         end
@@ -792,9 +941,15 @@ function hud.Draw(lebar, tinggi, ekonomi, warnaTim)
         if not pesan and not (hoverDef and sp.DiffTimers(sp.GetTimer(), hoverMulai) >= 1)
             and hit.petunjuk and dalam(hit, mx, my) then
             local lebarTip = math.min(375, lebarTeks(hit.petunjuk, 12) + 22)
-            local x = math.min(hit.x, lebar / s - lebarTip - 16)
-            sudut(x, 168, lebarTip, 26, 4, warna.gelap)
-            teks(hit.petunjuk, x + 10, 177, 12, warna.putih, nil, lebarTip - 20)
+            local x, ty
+            if dalamKolom(hit) then
+                x, ty = KOLOM + 6, math.max(4, math.min(hit.y + hit.h / 2 - 13, tinggi / s - 30))
+            else
+                x = math.max(4, math.min(hit.x, lebar / s - lebarTip - 4))
+                ty = hit.y - 32 >= 4 and hit.y - 32 or hit.y + hit.h + 6
+            end
+            panel({x = x, y = ty, w = lebarTip, h = 26})
+            teks(hit.petunjuk, x + 10, ty + 9, 12, warna.tinta, nil, lebarTip - 20)
             break
         end
     end
@@ -804,8 +959,9 @@ function hud.IsAbove(x, y)
     if not layout or sp.IsGUIHidden() then return false end
     x, y = x / layout.skala, y / layout.skala
     if layout.hasil and dalam(layout.hasil, x, y) then return true end
-    return not dalam(layout.peta, x, y) and (dalam(layout.kiri, x, y)
-        or (data.unit and dalam(layout.tengah, x, y)) or dalam(layout.kanan, x, y) or dalam(layout.pertandingan, x, y))
+    return not dalam(layout.peta, x, y) and ((layout.kiriAktif and dalam(layout.kiriAktif, x, y))
+        or (layout.perintahP and dalam(layout.perintahP, x, y)) or dalam(layout.sumber, x, y)
+        or dalam(layout.panelPeta, x, y) or dalam(layout.pertandingan, x, y))
 end
 
 function hud.MousePress(x, y, button)

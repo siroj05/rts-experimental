@@ -7,10 +7,18 @@ local formasi = VFS.Include("LuaUI/formasi.lua")
 local pilihTempur = VFS.Include("LuaUI/pilih_tempur.lua")
 local awanBayang = VFS.Include("LuaUI/awan_bayang.lua")
 local baca = Spring.GetGameRulesParam
+-- Warna kubu untuk HUD = warna tim pertama di kubu itu (pilihan menu skirmish), cadangan biru/merah.
 local warnaTim = {
     [0] = {0.40, 0.76, 1.00},
     [1] = {1.00, 0.52, 0.43},
 }
+for kubu = 0, 1 do
+    local tim = (Spring.GetTeamList(kubu) or {})[1]
+    if tim then
+        local r, g, b = Spring.GetTeamColor(tim)
+        if r then warnaTim[kubu] = {r, g, b} end
+    end
+end
 -- Kursor buatan sendiri ada di anims/ (tools/buat_kursor.py). Attack Move (Fight) dipetakan eksplisit ke
 -- cursorfight; kursor lain dimuat engine menurut nama file.
 if Spring.AssignMouseCursor then
@@ -54,7 +62,16 @@ local function mulaiUlang()
         start = start:gsub("ekonomi=1;", "ekonomi=1;kembali_menu=1;")
     end
     for k, v in pairs(opsi) do
-        if k:match("^fraksi_%d+$") then start = start:gsub("ekonomi=1;", "ekonomi=1;" .. k .. "=" .. v .. ";") end
+        if k:match("^fraksi_%d+$") or k:match("^tingkat_ai_%d+$") then
+            start = start:gsub("ekonomi=1;", "ekonomi=1;" .. k .. "=" .. v .. ";")
+        end
+    end
+    -- Warna tim pilihan menu ikut ke pertandingan ulang.
+    for _, t in ipairs(Spring.GetTeamList() or {}) do
+        local r, g, b = Spring.GetTeamColor(t)
+        if r then
+            start = start:gsub("(%[TEAM" .. t .. "%]%s*{[^}]-RgbColor=)[^;]*", "%1" .. ("%.2f %.2f %.2f"):format(r, g, b))
+        end
     end
     if not ekonomi then start = start:gsub("ekonomi=1;", "") end
     Spring.Reload(start)
@@ -126,8 +143,9 @@ function MouseRelease(x, y, button)
     formasi.MouseRelease(x, y, button, hud.IsAbove(x, y))
 end
 
-function MouseWheel()
-    return menuJeda and menuJeda.terbuka or false
+function MouseWheel(up)
+    if menuJeda and menuJeda.terbuka then return true end
+    return hud.MouseWheel(up)
 end
 
 function KeyRelease()

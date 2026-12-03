@@ -4,11 +4,13 @@ local pilihan = {"Resume", "Settings", "Restart Match", "Back to Skirmish"}
 local atur = VFS.Include("LuaUI/pengaturan.lua")
 local kiri, kanan = sp.GetKeyCode("left"), sp.GetKeyCode("right")
 local modeAtur = false
-local arang = {0.095, 0.102, 0.09, 1}
-local garis = {0.27, 0.29, 0.24, 1}
-local kertas = {0.95, 0.90, 0.79, 1}
-local redup = {0.72, 0.73, 0.65, 1}
-local jingga = {0.94, 0.65, 0.39, 1}
+-- Tema gelap seperti HUD (acuan Sanctuary, ✅ user 2026-12-03: "terapkan semuanya").
+local kertas = {0.05, 0.06, 0.07, 0.94}
+local tile = {0.10, 0.12, 0.14, 1}
+local aktifTile = {0.12, 0.31, 0.48, 1}
+local tinta = {0.90, 0.90, 0.93, 1}
+local redup = {0.55, 0.61, 0.66, 1}
+local biru = {0.24, 0.56, 0.84, 1}
 local esc, atas, bawah, enter, enterNumpad = sp.GetKeyCode("escape"), sp.GetKeyCode("up"),
     sp.GetKeyCode("down"), sp.GetKeyCode("return"), sp.GetKeyCode("numpad_enter")
 local lebar, tinggiMenu, tinggiAtur = 396, 332, 420
@@ -134,27 +136,27 @@ end
 function menu.Draw()
     local skala, ox, oy, w, h = posisi()
     local hover = tombolPada(sp.GetMouseState())
-    kotak(0, 0, w, h, {0.033, 0.038, 0.029, 0.73})
+    kotak(0, 0, w, h, {0.12, 0.13, 0.14, 0.54})
     gl.PushMatrix()
     gl.Translate(ox, oy, 0)
     gl.Scale(skala, skala, 1)
-    kotak(5, -5, lebar, tinggi, {0.018, 0.021, 0.017, 0.8})
-    kotak(0, 0, lebar, tinggi, arang)
-    kotak(0, tinggi - 2, lebar, 2, jingga)
+    kotak(0, -3, lebar, tinggi, {0.10, 0.10, 0.10, 0.30})
+    kotak(0, 0, lebar, tinggi, kertas)
+    kotak(0, tinggi - 3, lebar, 3, biru)
 
     if modeAtur then
-        teks("Settings", 24, tinggi - 58, 32, kertas)
+        teks("Settings", 24, tinggi - 58, 32, tinta)
         teks("Left/Right or click to change", 24, tinggi - 80, 13, redup)
         for i = 1, jumlahBaris() do
             local y = dasarBaris(i)
             local aktif = i == fokus or i == hover
-            if aktif then kotak(24, y, lebar - 48, 36, {0.25, 0.24, 0.18, 1}) end
-            kotak(24, y, lebar - 48, 1, aktif and jingga or garis)
+            kotak(24, y, lebar - 48, 36, aktif and aktifTile or tile)
+            if aktif then kotak(24, y, 3, 36, biru) end
             if i <= #atur.baris then
-                teks(atur.baris[i].label, 37, y + 12, 15, aktif and kertas or redup)
-                teks("<  " .. atur.Nilai(i) .. "  >", lebar - 37, y + 12, 15, aktif and jingga or kertas, "r")
+                teks(atur.baris[i].label, 37, y + 12, 15, tinta)
+                teks("<  " .. atur.Nilai(i) .. "  >", lebar - 37, y + 12, 15, aktif and biru or tinta, "r")
             else
-                teks("Back", 37, y + 12, 15, aktif and kertas or redup)
+                teks("Back", 37, y + 12, 15, tinta)
             end
         end
         teks("Esc  Back", lebar - 24, 18, 13, redup, "r")
@@ -163,15 +165,15 @@ function menu.Draw()
         return
     end
     local judul = konfirmasi and (konfirmasi == 3 and "Restart Match?" or "Leave Match?") or "Match Paused"
-    teks(judul, 24, tinggi - 58, 32, kertas)
+    teks(judul, 24, tinggi - 58, 32, tinta)
     if konfirmasi then teks("Progress in this match will be lost.", 24, tinggi - 81, 14, redup) end
     local daftar = konfirmasi and {"Cancel", pilihan[konfirmasi]} or pilihan
     for i, label in ipairs(daftar) do
         local y = dasarBaris(i)
         local aktif = i == fokus or i == hover
-        if aktif then kotak(24, y, lebar - 48, 42, {0.25, 0.24, 0.18, 1}) end
-        kotak(24, y, lebar - 48, 1, aktif and jingga or garis)
-        teks(label, 37, y + 14, 17, aktif and kertas or redup)
+        kotak(24, y, lebar - 48, 42, aktif and aktifTile or tile)
+        if aktif then kotak(24, y, 3, 42, biru) end
+        teks(label, 37, y + 14, 17, tinta)
     end
     teks(konfirmasi and "Esc  Cancel" or "Esc  Resume", lebar - 24, 18, 13, redup, "r")
     gl.PopMatrix()
