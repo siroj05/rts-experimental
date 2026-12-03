@@ -39,6 +39,13 @@ if gadgetHandler:IsSyncedCode() then
                     tonumber(params.skala_benturan) or 1, 0, 0)
                 return true
             end
+        elseif params.fx_jejak == "artileri" and GG.FxHitArtileriV2 then
+            -- Artileri kena unit: percikan GPU efek_tempur_v2 (pengganti sprite baja).
+            for _, unit in ipairs(sp.GetUnitsInSphere(x, y, z, 48)) do
+                if unit ~= owner and not sp.GetUnitIsDead(unit) and GG.FxHitArtileriV2(x, y, z, proyektil, unit) then
+                    return true
+                end
+            end
         elseif bajaAda and params.efek_benturan_baja == "1" then
             for _, unit in ipairs(sp.GetUnitsInSphere(x, y, z, 48)) do
                 if unit ~= owner and not sp.GetUnitIsDead(unit) then

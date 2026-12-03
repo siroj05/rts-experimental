@@ -6,7 +6,7 @@ if not gadgetHandler:IsSyncedCode() then return false end
 
 local sp = Spring
 local lontar = VFS.Include("gamedata/lontar.lua")
-local arcs, exact = {}, {}
+local arcs, exact, sebaran = {}, {}, {}
 local pendingGravity, groundShots = {}, {}
 
 function gadget:Initialize()
@@ -16,6 +16,9 @@ function gadget:Initialize()
             Script.SetWatchAllowTarget(id, true)
         end
         if def.customParams.kompensasi_tick == "1" then exact[id] = true end
+        if def.customParams.sebaran then
+            sebaran[id] = {r = tonumber(def.customParams.sebaran), range = def.range}
+        end
         if arcs[id] or exact[id] then Script.SetWatchProjectile(id, true) end
     end
 end
@@ -42,6 +45,16 @@ function gadget:ProjectileCreated(id, owner, weapon)
         if not tx then return end
         local x, y, z = sp.GetProjectilePosition(id)
         local bx, _, bz = sp.GetUnitPosition(owner)
+        local s = sebaran[weapon]
+        if s then
+            -- Titik jatuh acak merata di lingkaran. Jari-jari sebanding jarak tembak, penuh pada jangkauan
+            -- maksimum. math.random di synced memakai RNG sinkron sehingga replay tetap sama.
+            local d = math.sqrt((tx - bx)^2 + (tz - bz)^2)
+            local r = s.r * math.min(1, d / s.range) * math.sqrt(math.random())
+            local a = math.random() * 2 * math.pi
+            tx, tz = tx + r * math.cos(a), tz + r * math.sin(a)
+            ty = sp.GetGroundHeight(tx, tz)
+        end
         local dx, dz = tx - x, tz - z
         local distance = math.sqrt(dx*dx + dz*dz)
         if distance < 1 then return end

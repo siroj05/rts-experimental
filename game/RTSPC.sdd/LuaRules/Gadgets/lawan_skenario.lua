@@ -56,22 +56,25 @@ local tapakBangun = TapakBangun.baru(pabrikProduk, aturan.ladang or {})
 local Ekspansi = VFS.Include("LuaRules/ai/ekspansi_besi.lua")
 local ekspansi = Ekspansi.baru(aturan.ladang or {}, fraksi.semua("ekstraktor_besi"), tempurSet)
 local menaraSemua = fraksi.semua("menara_pertahanan")
-local berat = {}
-for _, n in ipairs({"medium_tank", "tank_ringan", "medium_tank_destroyer", "heavy_tank"}) do
-    for _, id in ipairs(fraksi.semua(n)) do berat[id] = true end
+local armorBerat = Game.armorTypes.berat
+local artileriSet = {}
+for id, def in pairs(UnitDefs) do
+    if def.customParams.lontar == "1" then artileriSet[id] = true end
 end
 
 -- Bobot dasar produksi dan tambahan per unit musuh berat/ringan yang terlihat (counter).
 local bobotKendaraan = {
-    {nama = "medium_tank", dasar = 3, lawanBerat = .15, lawanRingan = .1},
-    {nama = "tank_ringan", dasar = 3, lawanBerat = 0, lawanRingan = .25},
+    {nama = "medium_tank", dasar = 3, ekonomi = {.85, 1.1, 1}, lawanBerat = .15, lawanRingan = .1},
+    {nama = "tank_ringan", dasar = 2.4, ekonomi = {1.35, 1, .8}, lawanBerat = 0, lawanRingan = .25},
     -- Destroyer: counter tank berat (2026-11-26: dasar 1 -> 1,5, per tank berat .45 -> .7; dulu ±4% produksi).
-    {nama = "medium_tank_destroyer", dasar = 1.5, lawanBerat = .7, lawanRingan = 0},
+    {nama = "medium_tank_destroyer", dasar = 1.5, ekonomi = {.65, 1, 1.15}, lawanBerat = .7, lawanRingan = 0},
     -- Heavy Tank: kedua fraksi (🟡 2026-11-28).
-    {nama = "heavy_tank", dasar = 1.5, lawanBerat = .3, lawanRingan = .1},
+    {nama = "heavy_tank", dasar = 1.5, ekonomi = {.4, .8, 1.25}, lawanBerat = .3, lawanRingan = .1},
     {nama = "pengintai", dasar = 1, lawanBerat = 0, lawanRingan = .1, maks = 2},
     -- Artileri: + per bangunan pertahanan musuh terlihat dan per radar jauh sendiri (dijaga artileri), maks naik juga.
     {nama = "artileri_ringan", dasar = 1.5, lawanBerat = .05, lawanRingan = .05, lawanMenara = .6, perRadar = .8, maks = 4},
+    {nama = "medium_artileri", dasar = .85, ekonomi = {0, .8, 1.45}, lawanBerat = 0, lawanRingan = 0,
+        lawanMenara = 1.45, maksEkonomi = {0, 2, 4}},
 }
 local bobotRobot = {
     {nama = "robot_infanteri", dasar = 2, lawanBerat = 0, lawanRingan = .3},
@@ -110,6 +113,7 @@ local function versiBobot(tim, daftar)
             local salinan = {}
             for k, v in pairs(b) do salinan[k] = v end
             salinan.def = def
+            salinan.raider = UnitDefs[def].customParams.peran_tempur == "raider"
             hasil[#hasil + 1] = salinan
         end
     end
@@ -206,18 +210,18 @@ local function buatPengendali(tim, rencana)
     local jagaLadang = {} -- menara pos tambang -> artileri penjaganya
     local diproduksi = {}
     -- Belajar efektivitas unit dalam ronde: semua tingkat, kekuatan per tingkat (profil_ai.lua `belajar`).
-    local belajar = Belajar.baru({tim = tim, kekuatan = tingkat.belajar, tempurSet = tempurSet, artileri = artileri})
+    local belajar = Belajar.baru({tim = tim, kekuatan = tingkat.belajar, tempurSet = tempurSet, artileriSet = artileriSet})
     local laporanBelajar = 0
     local otak = gayaNama and Otak.baru({tim = tim, tingkat = tingkat, gaya = gayaNama, aturan = aturan, tempur = tempur,
-        tempurSet = tempurSet, berat = berat, artileri = artileri, lontar = lontar, hq = hq, insinyur = insinyur,
+        tempurSet = tempurSet, armorBerat = armorBerat, artileriSet = artileriSet, lontar = lontar, hq = hq, insinyur = insinyur,
         ekstraktor = ekstraktor, pompa = pompa, pabrik = pabrik, pabrikRobot = pabrikRobot})
     local garis = otak and (tingkat.garisDepan or hancur) and GarisDepan.baru({tim = tim, tingkat = tingkat,
-        aturan = aturan, otak = otak, tempurSet = tempurSet, pengintai = pengintai, artileri = artileri, lontar = lontar,
-        hq = hq, pabrik = pabrik, pabrikRobot = pabrikRobot, ekstraktor = ekstraktor, pompa = pompa})
+        aturan = aturan, otak = otak, tempurSet = tempurSet, pengintai = pengintai, artileriSet = artileriSet, lontar = lontar,
+        hq = hq, pabrik = pabrik, pabrikRobot = pabrikRobot, ekstraktor = ekstraktor, pompa = pompa, konverter = konverter})
     -- Deathmatch: tugas militer gaya CircuitAI (LuaRules/ai/militer.lua) memakai peta panas garis depan.
     -- Eksperimen, mati bawaan (2026-11-25: belum lebih baik dari AI lama); nyalakan dengan modoption ai_militer=1.
     local militer = hancur and garis and opsi.ai_militer == "1" and Militer.baru({tim = tim, tingkat = tingkat, otak = otak, garis = garis, hq = hq,
-        ekstraktor = ekstraktor, pompa = pompa, pabrik = pabrik, pabrikRobot = pabrikRobot, artileri = artileri,
+        ekstraktor = ekstraktor, pompa = pompa, pabrik = pabrik, pabrikRobot = pabrikRobot, artileriSet = artileriSet,
         lontar = lontar})
 
     local function GameStart()
@@ -553,9 +557,11 @@ local function buatPengendali(tim, rencana)
         return x, y, z, f or hadap
     end
 
-    local function produksiBerbobot(produsen, daftar, terlihat)
+    local function produksiBerbobot(produsen, daftar, terlihat, tahapEkonomi)
         if not produsen or not bisaProduksi(produsen) then return end
         local frame = sp.GetGameFrame()
+        local detik = frame / Game.gameSpeed
+        local siapkanRaid = detik >= tingkat.raidMulai - 45 and detik < tingkat.raidMulai + 120
         local terbaik, nilaiTerbaik
         for _, b in ipairs(daftar) do
             local hidup = sp.GetTeamUnitDefCount(tim, b.def)
@@ -565,7 +571,7 @@ local function buatPengendali(tim, rencana)
             -- Expert menyiapkan satu pengintai untuk raid awal, lalu kembali ke bobot produksi biasa.
             local pengintaiAwal = tingkat.pengintaiAwal and b.def == pengintai and not diproduksi[b.def]
                 and frame < 150 * Game.gameSpeed
-            local maks = kilat and 4 or b.maks
+            local maks = kilat and 4 or (b.maksEkonomi and b.maksEkonomi[tahapEkonomi]) or b.maks
             if maks and b.perRadar then maks = maks + terlihat.radarJauh end
             -- Pilih berdasarkan bobot dulu, baru cek biaya (bawah). Dulu hanya unit yang biayanya sudah penuh di stok
             -- yang ikut dipilih: Destroyer (280 besi) dan artileri (200) hampir tidak pernah lolos (uji 2026-11-26).
@@ -573,7 +579,9 @@ local function buatPengendali(tim, rencana)
                 -- Jumlah musuh terlihat dibatasi 15 supaya gerombolan robot tidak membuat bobot pengintai membengkak.
                 local respons = b.lawanBerat * math.min(15, terlihat.berat) + b.lawanRingan * math.min(15, terlihat.ringan)
                     + (b.lawanMenara or 0) * terlihat.menara
-                local bobot = (b.dasar + tingkat.counter * respons + (b.perRadar or 0) * terlihat.radarJauh)
+                local butuhRaider = b.raider and siapkanRaid and hidup < math.min(2, tingkat.raidRegu)
+                local bobot = (b.dasar + (butuhRaider and 1.8 or 0) + tingkat.counter * respons
+                    + (b.perRadar or 0) * terlihat.radarJauh) * (b.ekonomi and b.ekonomi[tahapEkonomi] or 1)
                     * (otak and otak.KaliProduksi(b.def) or 1) * belajar.Kali(b.def) * ((kilat or pengintaiAwal) and 20 or 1)
                 local nilai = bobot / (1 + (diproduksi[b.def] or 0) * .35)
                 if not nilaiTerbaik or nilai > nilaiTerbaik then terbaik, nilaiTerbaik = b.def, nilai end
@@ -599,7 +607,8 @@ local function buatPengendali(tim, rencana)
                 for _, u in ipairs(sp.GetTeamUnitsByDefs(t, tempur)) do
                     local p = sp.GetUnitLosState(u, sekutu, false)
                     if p and p.los then
-                        if berat[sp.GetUnitDefID(u)] then hasil.berat = hasil.berat + 1 else hasil.ringan = hasil.ringan + 1 end
+                        local kelas = UnitDefs[sp.GetUnitDefID(u)].armorType == armorBerat and "berat" or "ringan"
+                        hasil[kelas] = hasil[kelas] + 1
                     end
                 end
             end
@@ -770,7 +779,11 @@ local function buatPengendali(tim, rencana)
             end
         end
         if not bangunEko then
-            for _, f in ipairs(pabrikJadi) do produksiBerbobot(f, bobotKendaraan, terlihat) end
+            -- Tahap campuran produksi dalam pabrik. Energi diubah ke ekuivalen besi dari rasio biaya kendaraan.
+            local energi, _, _, energiMasuk = sp.GetTeamResources(tim, "energy")
+            local efektif = math.min(pemasukan, (energiMasuk + energi / 30) / 3.5)
+            local tahap = efektif >= 12 and 3 or (efektif >= 7 and 2 or 1)
+            for _, f in ipairs(pabrikJadi) do produksiBerbobot(f, bobotKendaraan, terlihat, tahap) end
         end
         -- Robot cepat diproduksi; batasi bagiannya supaya kuota pasukan tidak habis untuk infanteri.
         local robotHidup = 0

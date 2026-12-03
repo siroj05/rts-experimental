@@ -179,8 +179,8 @@ function M.baru(c)
     -- 6. Pengali bobot produksi dari gaya main (efektivitas unit ada di belajar_unit.lua).
     function o.KaliProduksi(def)
         local k = 1
-        if def == c.artileri or not c.tempurSet[def] then k = 1
-        elseif c.berat[def] then k = g.berat or 1
+        if c.artileriSet[def] or not c.tempurSet[def] then k = 1
+        elseif UnitDefs[def].armorType == c.armorBerat then k = g.berat or 1
         else k = (UnitDefs[def].name:find("^robot") and (g.robot or 1)) or 1 end
         return k  -- efektivitas unit: belajar_unit.lua
     end
@@ -379,7 +379,7 @@ function M.baru(c)
         for _, u in ipairs(aktif) do
             local x, _, z = sp.GetUnitPosition(u)
             local ux, uz = tx, tz
-            if sp.GetUnitDefID(u) == c.artileri and fase == "serbu" then
+            if c.artileriSet[sp.GetUnitDefID(u)] and fase == "serbu" then
                 -- Artileri berhenti di belakang sasaran, sejauh jarak minimum + cadangan ke arah pusat pasukan.
                 local dx, dz = cx - tx, cz - tz
                 local p = math.max(1, math.sqrt(dx * dx + dz * dz))

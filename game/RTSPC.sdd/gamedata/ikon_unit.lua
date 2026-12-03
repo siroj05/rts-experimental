@@ -5,6 +5,7 @@ return {
     medium_tank_destroyer = "destroyer",
     pengintai = "pengintai",
     artileri_ringan = "artileri",
+    medium_artileri = "artileri",
     robot_infanteri = "robot",
     robot_roket = "roket",
     robot_insinyur = "insinyur",

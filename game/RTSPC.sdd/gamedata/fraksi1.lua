@@ -2,10 +2,11 @@
 -- ✅ user 2026-11-27: "infantry dan roket, range tembaknya sama kaya medium tank" -> Burst Carbine dan Rocket Launcher 38 m (= meriam_medium 304 elmo).
 local records = {
     tank_ringan = {
-        nama = "Light Tank", peran = "Fast frontline tank",
-        hp = 600, besi = 150, energi = 525, detik = 15, laju = 6, aksel = 4, putar = 120, los = 40,
-        tapak = {2, 2}, collider = {23, 19, 33}, armor = "berat",
-        senjata = {nama = "Light Cannon", damage = 50, jeda = 2, jarak = 32, laju = 70, bidik = .8},
+        nama = "Light Tank", peran = "Fast raider against exposed economy",
+        hp = 440, besi = 120, energi = 420, detik = 12, laju = 7.4, aksel = 5.2, putar = 145, los = 42,
+        tapak = {2, 2}, collider = {23, 19, 33}, armor = "ringan", raider = true,
+        senjata = {nama = "Light Cannon", damage = 44, jeda = 1.65, jarak = 28, laju = 70,
+            lawanBerat = .5, bonusEkonomi = 1.8, bidik = .8},
     },
     medium_tank_destroyer = {
         nama = "Tank Destroyer", peran = "Long-range fixed-mount anti-tank gun",
@@ -25,6 +26,17 @@ local records = {
         hp = 300, besi = 200, energi = 675, detik = 20, laju = 3, aksel = 2.5, putar = 90, los = 35,
         tapak = {2, 2}, collider = {23, 16, 34}, tetap = true,
         senjata = {nama = "Artillery Cannon", damage = 70, jeda = 4, jarak = 120, laju = 35, area = 6, artileri = true},
+    },
+    medium_artileri = {
+        nama = "Medium Artillery", peran = "Siege artillery. Fires 3-round barrages. Minimum range: 30 m",
+        hp = 550, besi = 360, energi = 1260, detik = 30, laju = 2.8, aksel = 2, putar = 70, los = 35,
+        tapak = {2, 3}, collider = {22, 17, 46}, tetap = true,
+        -- ✅ user 2026-12-02: "kurangin 3x aja, tiap tembakan jeda 1 detik, jeda untuk burstnya 3 detik" (sebaran dan
+        -- damage area dari permintaan "ga selalu akurat ... damagenya area"). Angka lain usulan Claude, ✅ disetujui user 2026-12-02 ("gua setuju statistiknya"). Uji di
+        -- docs/medium-artileri-fraksi-1.md bagian "Senjata burst 3".
+        -- Burst 3 peluru berselang 1 s. Reload Recoil dihitung dari peluru pertama: 2 x 1 + 3 = 5 s.
+        senjata = {nama = "Barrage Howitzer", damage = 75, laras = 3, selang = 1, jeda = 5, jarak = 160,
+            laju = 40, area = 8, sebaran = 8, artileri = true, debu = true},
     },
     robot_infanteri = {
         nama = "Infantry Robot", peran = "Burst-fire infantry",
@@ -60,11 +72,11 @@ for key, r in pairs(records) do
     if w.lawanBerat then damage.berat = w.damage * w.lawanBerat end
     weapons[weaponkey] = {
         name = w.nama, weaponType = w.roket and "MissileLauncher" or "Cannon", turret = true,
-        range = w.jarak * skala, weaponVelocity = w.laju * skala, reloadtime = w.jeda,
+        range = w.jarak * skala, weaponVelocity = w.laju * skala * (w.artileri and 1.6 or 1), reloadtime = w.jeda,
         damage = damage, areaofeffect = area, edgeeffectiveness = .35,
         craterareaofeffect = 0, cratermult = 0, canattackground = true,
         avoidground = not w.artileri, collideground = true, avoidfriendly = true, collidefriendly = false,
-        predictboost = w.bidik or 1, burst = w.laras or 1, burstrate = .1,
+        predictboost = w.bidik or 1, burst = w.laras or 1, burstrate = w.selang or .1,
         rgbcolor = w.kecil and "1 .81 .52" or "1 .71 .32", size = w.kecil and .7 or 1.7,
         explosiongenerator = "custom:rts_medium_hit",
         model = w.roket and "fx-tracer-roket.glb" or (w.kecil and "fx-tracer-kecil.glb" or "fx-tracer-meriam.glb"),
@@ -78,6 +90,10 @@ for key, r in pairs(records) do
             lintasan_artileri = w.artileri and "1" or "0",
             fx_jejak = w.artileri and "artileri" or (w.kecil and "kecil" or (w.roket and "roket" or "meriam")),
             kompensasi_tick = not (w.artileri or w.roket) and "1" or "0",
+            -- Jari-jari sebaran titik jatuh pada jangkauan maksimum (elmo), lihat lintasan_meriam.lua.
+            sebaran = w.sebaran and tostring(w.sebaran * skala) or nil,
+            debu_tembak = w.debu and "1" or nil,
+            bonus_ekonomi = w.bonusEkonomi and tostring(w.bonusEkonomi) or nil,
         },
     }
     local weapon = weapons[weaponkey]
@@ -109,7 +125,9 @@ for key, r in pairs(records) do
         speed = r.laju * skala, maxacc = r.aksel * skala / (fps * fps), maxdec = .13,
         turnrate = r.putar * 65536 / (360 * fps), sightdistance = r.los * skala,
         weapons = {slot},
-        customparams = {duduki = "1", turret_speed = r.robot and "143" or "125"},
+        customparams = {duduki = "1", turret_speed = r.robot and "143" or "125",
+            peran_tempur = r.raider and "raider" or nil,
+            lontar = w.artileri and "1" or nil},
     }
     movement[#movement + 1] = {
         name = key, footprintx = r.tapak[1], footprintz = r.tapak[2],

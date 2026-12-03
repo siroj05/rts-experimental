@@ -57,7 +57,8 @@ if skenario == "sungai" or skenario == "pinus" or skenario == "hijau" or skenari
     local lebarTrack = {medium_tank = 27, tank_ringan = 22, medium_tank_destroyer = 25,
         pengintai = 15, artileri_ringan = 17, robot_insinyur = 15,
         pengintai_f2 = 22, tank_ringan_f2 = 22, medium_tank_f2 = 24, medium_tank_destroyer_f2 = 22,
-        heavy_tank_f2 = 36, tank_insinyur_f2 = 28, artileri_ringan_f2 = 30, heavy_tank = 36}
+        heavy_tank_f2 = 36, tank_insinyur_f2 = 28, artileri_ringan_f2 = 30, heavy_tank = 36, medium_artileri = 22,
+        medium_artileri_f2 = 23}
     for nama, lebar in pairs(lebarTrack) do
         local unit = units[nama]
         unit.leaveTracks, unit.trackType = true, "StdTank"
@@ -67,9 +68,9 @@ if skenario == "sungai" or skenario == "pinus" or skenario == "hijau" or skenari
     -- Bekas kawah: decal Lua permanen dari gadget kawah_bekas.lua. Bekas ledakan bawaan dimatikan karena
     -- warnanya dikalikan minimap. Ukuran (elmo) = diameter kawah x ±2,2, termasuk tanah yang terlempar.
     for nama, diameter in pairs({rts_meriam_medium = 62, rts_tank_ringan = 48,
-            rts_medium_tank_destroyer = 66, rts_artileri_ringan = 106,
+            rts_medium_tank_destroyer = 66, rts_artileri_ringan = 106, rts_medium_artileri = 106,
             rts_robot_roket = 44, rts_meriam_menara = 48, rts_meriam_berat = 52, rts_meriam_berat_f2 = 52,
-            rts_robot_roket_f2 = 26}) do
+            rts_robot_roket_f2 = 26, rts_medium_artileri_f2 = 106}) do
         local weapon = weapons[nama]
         weapon.explosionScar = false
         weapon.customparams = weapon.customparams or {}
@@ -84,9 +85,9 @@ end
 -- Target kedalaman: Light 0,25 m, Medium 0,4, Destroyer 0,55, Rocket 0,25, Artillery 0,7, Tower 0,2 per peluru.
 -- Kedalaman Recoil sebanding dengan (damage x mult)^0,6, jadi pengali disetel dari hasil ukur uji kawah.
 for nama, k in pairs({rts_meriam_medium = {28, 3.2}, rts_tank_ringan = {22, 5.5},
-        rts_medium_tank_destroyer = {30, 1.3}, rts_artileri_ringan = {48, 10},
+        rts_medium_tank_destroyer = {30, 1.3}, rts_artileri_ringan = {48, 10}, rts_medium_artileri = {48, 9},
         rts_robot_roket = {20, 2.1}, rts_meriam_menara = {22, 3}, rts_meriam_berat = {24, 3.2}, rts_meriam_berat_f2 = {24, 3.2},
-        rts_robot_roket_f2 = {12, 1.6}}) do
+        rts_robot_roket_f2 = {12, 1.6}, rts_medium_artileri_f2 = {48, 9}}) do
     local weapon = weapons[nama]
     weapon.craterareaofeffect, weapon.cratermult, weapon.craterboost = k[1], k[2], 0
 end

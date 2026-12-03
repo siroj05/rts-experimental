@@ -232,7 +232,7 @@ function M.baru(c)
         for u in pairs(tg.anggota) do
             local ux, _, uz = sp.GetUnitPosition(u)
             local jangkau = UnitDefs[sp.GetUnitDefID(u)].maxWeaponRange or 300
-            if sp.GetUnitDefID(u) == c.artileri then
+            if c.artileriSet[sp.GetUnitDefID(u)] then
                 -- Artileri: tembak dari jarak; FIGHT ke titik di belakang sasaran arah pusat regu.
                 local dx, dz = ux - e.x, uz - e.z
                 local p = math.max(1, math.sqrt(dx * dx + dz * dz))

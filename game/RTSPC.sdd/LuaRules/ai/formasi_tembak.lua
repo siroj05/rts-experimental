@@ -3,7 +3,7 @@ local pi = math.pi
 local M = {}
 
 -- Busur menghadap sasaran. Kelompok jangkauan yang berdekatan memakai baris yang sama.
-function M.posisi(anggota, x, z, tx, tz, radiusSasaran, artileri, minimum)
+function M.posisi(anggota, x, z, tx, tz, radiusSasaran, artileriSet, minimum)
     local kelompok, urutan, hasil = {}, {}, {}
     local terisi = {}
     local function renggang(px, pz, lebar)
@@ -26,7 +26,7 @@ function M.posisi(anggota, x, z, tx, tz, radiusSasaran, artileri, minimum)
             baris.unit[#baris.unit + 1] = {id = u, def = def.id, lebar = lebar}
             baris.range = math.min(baris.range, range)
             baris.lebar = math.max(baris.lebar, lebar)
-            if def.id == artileri then baris.minimum = math.max(baris.minimum, minimum) end
+            if artileriSet[def.id] then baris.minimum = math.max(baris.minimum, minimum) end
         end
     end
     table.sort(urutan)

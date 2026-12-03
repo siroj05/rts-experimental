@@ -20,9 +20,10 @@ local warna = {
     merah = {0.88, 0.45, 0.33, 1},
 }
 local peran = {
-    medium_tank = "Combat vehicle", robot_insinyur = "Construction unit",
-    tank_ringan = "Light armor", medium_tank_destroyer = "Anti-tank",
-    pengintai = "Reconnaissance", artileri_ringan = "Indirect fire",
+    medium_tank = "Frontline tank", robot_insinyur = "Construction unit",
+    tank_ringan = "Fast raider", medium_tank_destroyer = "Anti-tank",
+    pengintai = "Reconnaissance", artileri_ringan = "Indirect fire", medium_artileri = "Siege barrage",
+    medium_artileri_f2 = "Mobile area artillery",
     robot_infanteri = "Burst-fire infantry", robot_roket = "Anti-armor infantry",
     inti_komando = "Headquarters", pabrik_kendaraan = "Vehicle production",
     pabrik_robot = "Robot production",
@@ -38,9 +39,10 @@ local sandi = {
     medium_tank = {"Keiler", "Kampfwagen \"Keiler\""},
     medium_tank_destroyer = {"Habicht", "Jagdwagen \"Habicht\""},
     artileri_ringan = {"Donner", "Feldhaubitze \"Donner\""},
+    medium_artileri = {"Gewitter", "Mittlere Feldhaubitze \"Gewitter\""},
 }
-local namaArmor = {}
-for nama, id in pairs(Game.armorTypes or {}) do namaArmor[id] = nama end
+local idArmor, namaArmor = Game.armorTypes or {}, {}
+for nama, id in pairs(idArmor) do namaArmor[id] = nama end
 
 local order = {
     {CMD.MOVE, "Move", "Click a destination."},
@@ -216,7 +218,7 @@ function hud.AttackFeedback(params, options)
     local dipilih = sp.GetSelectedUnits()
     for _, id in ipairs(dipilih) do
         local def = UnitDefs[sp.GetUnitDefID(id)]
-        if def and (def.customParams.dasar or def.name) == "artileri_ringan" then
+        if def and ((def.customParams.dasar or def.name) == "artileri_ringan" or def.customParams.lontar == "1") then
             local x, _, z = sp.GetUnitPosition(id)
             if x and (tx - x)^2 + (tz - z)^2 < minArtileri^2 then
                 local teks = #dipilih == 1 and "Target is inside artillery minimum range (%d m)."
@@ -229,7 +231,8 @@ function hud.AttackFeedback(params, options)
 end
 
 local function batasSenjata(def)
-    local jarak, jarakMin = 0, (def.customParams.dasar or def.name) == "artileri_ringan" and minArtileri or 0
+    local lontar = (def.customParams.dasar or def.name) == "artileri_ringan" or def.customParams.lontar == "1"
+    local jarak, jarakMin = 0, lontar and minArtileri or 0
     for _, slot in ipairs(def.weapons) do
         local weapon = WeaponDefs[slot.weaponDef]
         jarak = math.max(jarak, weapon.range)
@@ -717,10 +720,16 @@ local function infoKartu(def, hit, lebarLayar)
     local w = def.weapons[1] and WeaponDefs[def.weapons[1].weaponDef]
     if w then
         local burst = (w.salvoSize or 1) > 1 and (" ×" .. w.salvoSize) or ""
-        local ringan = w.damages[0] or 0
-        local berat = Game.armorTypes and Game.armorTypes.berat and w.damages[Game.armorTypes.berat] or ringan
+        local ringan = w.damages[idArmor.ringan or 0] or w.damages[0] or 0
+        local berat = w.damages[idArmor.berat or 0] or ringan
         tambah("Damage", angka(ringan) .. burst .. " light · " .. angka(berat) .. burst .. " heavy")
-        tambah("Reload", satu(w.reload) .. " s")
+        local bonusEkonomi = tonumber(w.customParams.bonus_ekonomi)
+        if bonusEkonomi then
+            local struktur = w.damages[idArmor.bangunan or 0] or ringan
+            tambah("Vs. economy", satu(struktur * bonusEkonomi) .. burst)
+        end
+        local reload = string.format("%.2f", w.reload):gsub("0+$", ""):gsub("%.$", "")
+        tambah("Reload", reload .. " s")
         local maks, mini = batasSenjata(def)
         tambah("Range", (mini > 0 and (angka(mini / elmoPerMeter) .. "–") or "") .. angka(maks / elmoPerMeter) .. " m")
     end

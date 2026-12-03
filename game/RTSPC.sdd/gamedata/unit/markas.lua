@@ -30,7 +30,8 @@ local bangunan = {
         footprintx = 8, footprintz = 8, sightDistance = 240, levelGround = false, maxSlope = 8,
         builder = true, workerTime = 30,
         canMove = true, speed = 0,
-        buildOptions = {"tank_ringan", "medium_tank", "heavy_tank", "medium_tank_destroyer", "pengintai", "artileri_ringan"},
+        buildOptions = {"tank_ringan", "medium_tank", "heavy_tank", "medium_tank_destroyer", "pengintai", "artileri_ringan",
+            "medium_artileri"},
         -- Jalur tengah terbuka saat garasi aktif. Sisi dan ujung belakang tetap padat.
         yardMap = "h" .. ("oooooooooooooooo"):rep(5) .. ("oooooccccccooooo"):rep(11),
     },

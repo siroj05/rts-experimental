@@ -1,14 +1,16 @@
 -- Fraksi 2 (✅ user 2026-11-28: "kerjain semuanya, tekstur jadi prioritas"). Model dari batch Fraksi 2 yang lulus uji
 -- (tools/pasang_fraksi2.py).
 --
--- 🟡 Statistik: cermin Fraksi 1. Tiap unit Fraksi 2 menyalin def padanannya (HP, biaya, kecepatan, senjata),
--- jadi kedua fraksi seimbang secara angka dan beda di tampilan. Yang berbeda hanya:
+-- Statistik awal menyalin UnitDef padanannya di Fraksi 1. Penyesuaian khusus ditetapkan per unit di bawah:
 -- - ukuran fisik: volume tumbukan dari lambung model (model Fraksi 2 lebih besar), tapak HQ 11 (model 21 m);
 -- - Engineer Tank menggantikan Engineer Bot (statistik sama, tapak tank 3x3), dibuat di HQ dan Vehicle Factory;
 -- - Heavy Tank: unit khusus Fraksi 2, meriam tiga laras;
+-- - Medium Artillery: lebih lincah, turret berputar penuh, satu tembakan dengan area ledak lebih besar;
 -- - Fraksi 2 memakai Iron Extractor, Oil Pump, dan Radar bersama (belum ada model Fraksi 2). Light Artillery Fraksi 2
 --   masuk 2026-11-28.
 local ukuran = VFS.Include("gamedata/ukuran_fraksi2.lua")
+-- Diukur dari kandidat Medium Artillery Recoil. Lambung mencakup turret tanpa laras.
+ukuran.medium_artileri_f2 = {lambung = {23.53, 50.07, 26.34}}
 
 local padanan = {
     pengintai_f2 = "pengintai", tank_ringan_f2 = "tank_ringan", medium_tank_f2 = "medium_tank",
@@ -16,7 +18,7 @@ local padanan = {
     robot_infanteri_f2 = "robot_infanteri", robot_roket_f2 = "robot_roket",
     inti_komando_f2 = "inti_komando", pabrik_kendaraan_f2 = "pabrik_kendaraan", pabrik_robot_f2 = "pabrik_robot",
     menara_pertahanan_f2 = "menara_pertahanan",
-    artileri_ringan_f2 = "artileri_ringan", heavy_tank_f2 = "heavy_tank",
+    artileri_ringan_f2 = "artileri_ringan", medium_artileri_f2 = "medium_artileri", heavy_tank_f2 = "heavy_tank",
 }
 local versi = {}
 for kunci, dasar in pairs(padanan) do versi[dasar] = kunci end
@@ -102,7 +104,7 @@ return function(units, weapons, movement, armor)
     movement[#movement + 1] = {name = "tank_f2", footprintx = 3, footprintz = 3, speedmodclass = 0,
         maxslope = 28, maxwaterdepth = 0}
     for _, kunci in ipairs({"pengintai_f2", "tank_ringan_f2", "medium_tank_f2", "medium_tank_destroyer_f2",
-            "artileri_ringan_f2"}) do
+            "artileri_ringan_f2", "medium_artileri_f2"}) do
         setel(units[kunci], "movementClass", "tank_f2")
         setel(units[kunci], "footprintx", 3)
         setel(units[kunci], "footprintz", 3)
@@ -134,6 +136,29 @@ return function(units, weapons, movement, armor)
     meriam.damage = {default = 70}
     meriam.burst, meriam.burstrate = 3, .2
     weapons.rts_meriam_berat_f2 = meriam
+
+    -- ✅ User 2026-12-03: mobilitas tinggi, satu tembakan per tiga detik, area ledak lebih lebar.
+    local artileri = units.medium_artileri_f2
+    local elmo, fps = 8, 30
+    setel(artileri, "description", "Mobile artillery with wide splash. Fires when stationary. Minimum range: 30 m")
+    setel(artileri, "speed", 3.8 * elmo)
+    setel(artileri, "maxacc", 3.2 * elmo / (fps * fps))
+    setel(artileri, "turnrate", 100 * 65536 / (360 * fps))
+    artileri.customParams.turret_speed = "90"
+    artileri.customParams.tembak_saat_diam = "1"
+    artileri.weapons = {{name = "rts_medium_artileri_f2", onlytargetcategory = "DARAT"}}
+
+    local howitzer = salin(weapons.rts_medium_artileri)
+    howitzer.name = "Wide-Blast Howitzer"
+    local skalaDamage = 115 / howitzer.damage.default
+    for kelas, damage in pairs(howitzer.damage) do
+        howitzer.damage[kelas] = damage * skalaDamage
+    end
+    howitzer.burst, howitzer.burstrate, howitzer.reloadtime = 1, .1, 3
+    howitzer.range = 150 * elmo
+    howitzer.areaofeffect = 11 * elmo
+    howitzer.customparams.sebaran = tostring(9 * elmo)
+    weapons.rts_medium_artileri_f2 = howitzer
 
     -- Rocket Pods Robot Roket Fraksi 2 (✅ user 2026-11-28: "8 kali nembak, 4 kiri 4 kanan roketnya lebih kecil asepnya
     -- lebih tipis tpi kekuatanya ada pada attack speed"). 🟡 Sekali tembak 8 roket kecil bergantian kiri-kanan dalam

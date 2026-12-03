@@ -35,7 +35,7 @@ function M.baru(c)
     end
 
     function o.Kali(def)
-        if k <= 0 or def == c.artileri or not c.tempurSet[def] then return 1 end
+        if k <= 0 or c.artileriSet[def] or not c.tempurSet[def] then return 1 end
         local e = efek[def]
         local jumlah, total = 0, 0
         for _, x in pairs(efek) do

@@ -6,6 +6,7 @@ end
 local sp = Spring
 local muzzleEvent, deathEvent, wreckEvent, removeEvent = "v2_muzzle", "v2_death", "v2_wreck", "v2_wreck_remove"
 local impactEvent = "v2_impact"
+local hitEvent = "v2_hit_unit"
 local function skala(def)
     local nama = def.customParams.dasar or def.name
     if nama == "tank_ringan" then return .72 end
@@ -32,9 +33,28 @@ if gadgetHandler:IsSyncedCode() then
             SendToUnsynced(impactEvent, x, y, z, projectile or -1, kecil, tanah, sp.GetGameFrame())
             return true
         end
+        -- Peluru artileri kena unit: normal pelat diperkirakan dari posisi benturan terhadap unit. Di atas 70% tinggi
+        -- unit = atap (normal ke atas), di bawahnya = pelat samping (mendatar dari pusat unit, sedikit menghadap atas).
+        GG.FxHitArtileriV2 = function(x, y, z, projectile, unit)
+            local bx, by, bz, mx, _, mz = sp.GetUnitPosition(unit, true)
+            if not bx then return false end
+            local tinggi = sp.GetUnitHeight(unit) or 16
+            local nx, ny, nz = 0, 1, 0
+            local dx, dz = x - mx, z - mz
+            local datar = math.sqrt(dx * dx + dz * dz)
+            if y - by < .7 * tinggi and datar > .5 then
+                local l = math.sqrt(datar * datar + (.25 * datar)^2)
+                nx, ny, nz = dx / l, .25 * datar / l, dz / l
+            end
+            local vx, vy, vz = sp.GetProjectileVelocity(projectile or -1)
+            SendToUnsynced(hitEvent, x, y, z, nx, ny, nz, vx or 0, vy or -1, vz or 0, projectile or -1,
+                sp.GetGameFrame())
+            return true
+        end
     end
     function gadget:Shutdown()
         GG.FxBenturanCadanganV2 = nil
+        GG.FxHitArtileriV2 = nil
     end
     function gadget:ProjectileCreated(projectile, owner, weapon)
         local scale = muzzleWeapons[weapon]
@@ -193,6 +213,53 @@ local function spark(t, life, x, y, z, vx, vy, vz, s, gravity, hot)
 end
 
 -- Counts and motion from V2 FxMeriam.AddShot. Ground dust uses the terrain under the muzzle.
+-- Debu tanah kena hempasan tembakan (✅ user 2026-12-02: "ketika menembak debu di sekitar tank terkena impact",
+-- lalu "efect impact tembakan blum kebawa ke game"). Hanya senjata dengan customparam debu_tembak (Medium Artillery
+-- F1). Aturan 2026-11-28 "gaperlu ada asep dibawah meriam" tetap berlaku untuk meriam lain. Resep dari demo Blender
+-- blender-assets/fraksi-1/efek/artileri-hit-unit/demo_artileri_kena_tank.py (debu_tembak), meter -> elmo. Ukuran awan
+-- x1,6 dari demo seperti debu efek hancur karena tepi billboard lembut.
+local function debuTembak(r, t, x, z, dx, dz, unit)
+    local m = elmo
+    local gy = sp.GetGroundHeight(x, z)
+    local hl = math.sqrt(dx*dx + dz*dz)
+    local fx, fz = hl > 0 and dx/hl or 0, hl > 0 and dz/hl or 1
+    -- Cincin hempasan di bawah moncong: 34 gumpal pipih melesat 2-7 m (lebih jauh ke depan), lalu hanyut kena angin.
+    for i = 0, 33 do
+        local a = i / 34 * tau + r(-.12, .12)
+        local cx, cz = math.cos(a), math.sin(a)
+        local jauh = r(2, 4.8) * (1.25 + .35 * (cx*fx + cz*fz)) * m
+        local s = r(1.2, 1.7) * 1.6 * m
+        add(clouds, 2200, {born = t + r(0, 1) / 24, life = r(2.4, 3.6), x = x + cx*.6*m, y = gy + .35*s,
+            z = z + cz*.6*m, vx = .5*m, vy = r(.15, .35)*m, vz = .1*m, bx = cx*jauh, by = 0, bz = cz*jauh,
+            dorong = r(.45, .8), drift = true, size = s, growth = 1.5, alpha = .9, tone = 1.4, seed = r(0, 50)})
+    end
+    -- Debu dari kolong: 14 gumpal rendah di keliling badan (setengah lebar 1,5 m, setengah panjang 2,3 m).
+    local ux, _, uz = sp.GetUnitPosition(unit)
+    local ax, _, az = sp.GetUnitDirection(unit)
+    if ux and ax then
+        local al = math.max(.001, math.sqrt(ax*ax + az*az))
+        ax, az = ax/al, az/al
+        for i = 0, 13 do
+            local a = i / 14 * tau + r(-.15, .15)
+            local ca, sa = math.cos(a), math.sin(a)
+            local ox, oz = -az*ca + ax*sa, ax*ca + az*sa
+            local ex, ez = ux - az*ca*1.5*m + ax*sa*2.3*m, uz + ax*ca*1.5*m + az*sa*2.3*m
+            local jauh = r(1.5, 3) * m
+            local s = r(.8, 1.1) * 1.6 * m
+            add(clouds, 2200, {born = t + r(1, 3) / 24, life = r(2, 3), x = ex,
+                y = sp.GetGroundHeight(ex, ez) + .35*s, z = ez, vx = .5*m, vy = r(.1, .25)*m, vz = .1*m,
+                bx = ox*jauh, by = 0, bz = oz*jauh, dorong = .7, drift = true, size = s, growth = 1.5, alpha = .8,
+                tone = 1.4, seed = r(0, 50)})
+        end
+    end
+    -- Kerikil: 18 butir gelap terlempar rendah dari bawah moncong.
+    for _ = 1, 18 do
+        local a, v = r(0, tau), r(3, 6.5) * m
+        spark(t, r(1, 1.6), x + r(-.6, .6)*m, gy + .2*m, z + r(-.6, .6)*m, math.cos(a)*v, r(1.5, 3.5)*m,
+            math.sin(a)*v, r(.6, 1.1), 9.8*m, false)
+    end
+end
+
 local function muzzle(_, x, y, z, dx, dy, dz, k, id, frame, weapon, projectile)
     if not visible(x, y, z) then return end
     local params = WeaponDefs[weapon].customParams
@@ -206,16 +273,23 @@ local function muzzle(_, x, y, z, dx, dy, dz, k, id, frame, weapon, projectile)
     if not cloudShader then return end
     trails[projectile] = {frame=frame, x=x, y=y, z=z, carry=0, atMuzzle=true}
     local r, t, s = rng(id * 101 + frame * 7919), waktu(frame), k * elmo
-    for j = 0, 6 do
+    local gaya = params.fx_jejak
+    local artileri = gaya == "artileri"
+    local lajuKilat = (artileri and .45 or 3) * s
+    for j = 0, artileri and 0 or 6 do
         local d = j * .18 * s * 1.25
-        fire(t, .10, x + dx*d, y + dy*d, z + dz*d, dx*3*s, dy*3*s, dz*3*s,
+        fire(t, artileri and .07 or .10, x + dx*d, y + dy*d, z + dz*d,
+            dx*lajuKilat, dy*lajuKilat, dz*lajuKilat,
             (.4 + (j > 1 and .3 - j*.045 or 0)) * s * 1.25, 0, r(0, 50), true, true)
     end
-    local gaya = params.fx_jejak
-    if gaya == "meriam" or gaya == "artileri" then
-        -- Artileri selalu tanpa semburan samping (v2); meriam lain acak v1/v2 per tembakan. Tanpa debu di bawah
-        -- moncong (✅ user 2026-11-28: "gaperlu ada asep dibawah meriam saat nembak").
-        asapMeriam(r, t, x, y, z, dx, dy, dz, k, gaya ~= "artileri" and r(0, 1) < .5)
+    if artileri then
+        for _ = 1, 5 do
+            local maju, sisi = r(.55, 1.4)*s, r(-.15, .15)*s
+            kepulan(t, r(.32, .56), x, y, z, dx*maju - dz*sisi, dy*maju + r(0, .15)*s,
+                dz*maju + dx*sisi, .14, .3*s, .2*s, .1*s, r(.19, .31)*s, .32, r(0, 50), 1.8)
+        end
+    elseif gaya == "meriam" then
+        asapMeriam(r, t, x, y, z, dx, dy, dz, k, r(0, 1) < .5)
     elseif gaya == "roket_kecil" then
         -- 8 roket per tembakan: kepulan peluncuran kecil saja supaya batas kepulan tidak cepat penuh.
         for _ = 1, 3 do
@@ -231,6 +305,7 @@ local function muzzle(_, x, y, z, dx, dy, dz, k, id, frame, weapon, projectile)
                 dx*speed+dz*side, r(.6,1.5)*s, dz*speed-dx*side, r(.45,.85)*s, .48, 0, r(0,50), 2.5)
         end
     end
+    if params.debu_tembak == "1" then debuTembak(r, t, x, z, dx, dz, id) end
     for _ = 1, gaya == "roket_kecil" and 3 or 9 do
         local speed, side = r(7,15)*s, r(-2,2)*s
         spark(t, r(.08,.18), x,y,z, dx*speed+dz*side, dy*speed+r(-.4,1.2)*s, dz*speed-dx*side,
@@ -351,6 +426,37 @@ local function impact(_, x, y, z, projectile, kecil, tanah, frame)
     end
 end
 
+-- ===== Peluru artileri kena unit (✅ user 2026-12-01: "buat effect peluru artileri hit ke unit, gua pengen ratusan
+-- percikan api menyala menyebar, demoin di blender" lalu "lanjut integrasi dan uji di game"). Resep dari hit() di
+-- blender-assets/fraksi-1/efek/artileri-hit-unit/hit_unit_demo.py: kilau 0,35 m + lampu, api kejut kecil (R 1,1 m,
+-- 0,45 dtk, 3 lobus) menempel di pelat, 4 asap tipis, dan serpihan GPU (650 percikan, 180 pantulan, 45 lelehan,
+-- 60 pecahan) condong ke arah pantulan peluru. Satuan demo meter, m = elmo.
+local function hitUnit(_, x, y, z, nx, ny, nz, vx, vy, vz, projectile, frame)
+    if not visible(x, y + 4, z) then return end
+    if not cloudShader then return end
+    local r, t, m = rng(math.abs(projectile) * 7919 + frame), waktu(frame), elmo
+    local l = math.sqrt(vx * vx + vy * vy + vz * vz)
+    local dx, dy, dz = 0, -1, 0
+    if l > 1e-3 then dx, dy, dz = vx / l, vy / l, vz / l end
+    local d = dx * nx + dy * ny + dz * nz
+    local px, py, pz = dx - 2 * d * nx, dy - 2 * d * ny, dz - 2 * d * nz -- pantulan
+    -- Kilau: demo bola 0,35 m (kilau hancur 0,3R -> game 0,72R, jadi 2,4 x radius demo).
+    fire(t, .2, x + nx * .15 * m, y + ny * .15 * m, z + nz * .15 * m, 0, 0, 0, .84 * m, 3, r(0, 50), nil, true)
+    cahaya(t, x, z, 4.7 * m, .42, 3)
+    apiKejut(r, t, x + nx * .35 * m, y + ny * .35 * m, z + nz * .35 * m, 1.1 * m, .45, 3, .5, .1, .9)
+    -- Asap tipis: 4 kepulan r 0,7 m (game 1,6 x r), hidup 3,5 dtk, naik 1 m/dtk, gelap 0,5.
+    for _ = 1, 4 do
+        local a, naik = r(0, tau), r(.2, 1)
+        local h = math.sqrt(1 + naik * naik)
+        local jauh = .42 * m
+        add(clouds, 2200, {born = t + r(5, 11) / 24, life = 3.5 * r(.7, 1.3),
+            x = x + nx * .4 * m, y = y + ny * .4 * m, z = z + nz * .4 * m, vx = .4 * m, vy = 1.0 * m, vz = .15 * m,
+            bx = math.cos(a) / h * jauh, by = naik / h * jauh, bz = math.sin(a) / h * jauh, dorong = .5, drift = true,
+            size = 1.12 * m, growth = 2.6, alpha = 1, tone = -.5, seed = r(0, 50)})
+    end
+    hancur.Hit(t, x, y, z, nx, ny, nz, px, py, pz, math.floor(r(0, 1e6)))
+end
+
 local function wreck(_, id, x, y, z, frame)
     if not cloudShader then return end
     wrecks[id] = {born = waktu(frame), next = waktu(frame) + 1.6, x=x, y=y, z=z, rng=rng(id*7919+frame)}
@@ -365,7 +471,7 @@ local profil = {
     -- bertahan ±1,6 detik. {jarak antar kepulan elmo, hidup detik, ukuran elmo, alpha}
     meriam = {.5*elmo, 1.6, .45*elmo, .62, setback=.62*elmo, delay=.04, tone=2, grow=3},
     kecil = {3, .45, 1.2, .2, tone=2, grow=2},
-    artileri = {4.8, 2.45, 5.6, .64, tone=2},
+    artileri = {5.5, .45, 2.2, .27, tone=2, grow=1.65},
     -- Roket: asap V2 (1,8 elmo, 0,64 detik) praktis tak terlihat dari kamera RTS. Diperbesar (🟡 2026-11-28, laporan
     -- user "asepnya ga keliatan"): puff 6 elmo tumbuh 3,5x, bertahan 1,5 detik. Warna putih (tone 2, ✅ user
     -- 2026-11-28: "buat asepnya warna putih biar jejaknya keliatan jelas").
@@ -388,7 +494,7 @@ local luaDraw = {}
 local garisTracer = {
     meriam = {3.6, 1.0, .22, {1, .78, .42}},
     kecil = {2.0, .45, .10, {1, .86, .55}},
-    artileri = {1.6, 1.3, .28, {1, .70, .36}},
+    artileri = {1.05, .55, .15, {1, .77, .45}},
 }
 
 
@@ -570,7 +676,8 @@ local function buatBola()
 end
 
 function gadget:Initialize()
-    for _, pair in ipairs({{muzzleEvent,muzzle}, {deathEvent,death}, {impactEvent,impact}, {wreckEvent,wreck}, {removeEvent,removeWreck}}) do
+    for _, pair in ipairs({{muzzleEvent,muzzle}, {deathEvent,death}, {impactEvent,impact}, {hitEvent,hitUnit},
+            {wreckEvent,wreck}, {removeEvent,removeWreck}}) do
         gadgetHandler:AddSyncAction(pair[1], pair[2])
     end
     if not gl.CreateShader then return end
@@ -591,7 +698,9 @@ function gadget:Shutdown()
     for id in pairs(emerging) do
         if sp.GetProjectilePosition(id) then sp.UnitRendering.SetProjectileLuaDraw(id, false) end
     end
-    for _, event in ipairs({muzzleEvent, deathEvent, impactEvent, wreckEvent, removeEvent}) do gadgetHandler:RemoveSyncAction(event) end
+    for _, event in ipairs({muzzleEvent, deathEvent, impactEvent, hitEvent, wreckEvent, removeEvent}) do
+        gadgetHandler:RemoveSyncAction(event)
+    end
     hancur.Shutdown()
     if sphere then gl.DeleteList(sphere) end
     if fireShader then gl.DeleteShader(fireShader) end

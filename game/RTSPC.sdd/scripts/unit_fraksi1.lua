@@ -3,12 +3,14 @@ local def = UnitDefs[sp.GetUnitDefID(unitID)]
 local rigF1 = VFS.Include("gamedata/rig_fraksi1.lua")
 local rig = rigF1[def.name] or VFS.Include("gamedata/rig_fraksi2.lua")[def.name]
     or VFS.Include("gamedata/" .. def.name .. "-rig.lua") -- unit di luar dua tabel di atas (Heavy Tank F1)
+local distant = (def.customParams.dasar or def.name) == "artileri_ringan" or def.customParams.lontar == "1"
+local tembakSaatDiam = def.customParams.tembak_saat_diam == "1"
 -- Batas elevasi untuk boleh menembak. Laras model tetap dibatasi rig sendiri (rig.min/max), tetapi Fraksi 2 memakai
 -- batas tembak padanannya di Fraksi 1 supaya statistik cermin (uji 2026-11-28: rig Heavy -3° dan Medium F2 -5°
 -- menolak sasaran di bawah lereng, -8,5°). Medium Tank Fraksi 1 memakai ±10° di scripts/medium_tank.lua.
 local batasTembak = rig
 local dasarNama = def.customParams.dasar or (def.name == "heavy_tank" and "medium_tank")
-if dasarNama then batasTembak = rigF1[dasarNama] or {min = -10, max = 10} end
+if dasarNama and not tembakSaatDiam then batasTembak = rigF1[dasarNama] or {min = -10, max = 10} end
 if dasarNama == "medium_tank" then batasTembak = {min = -10, max = 10} end
 local tembakMin = math.rad(batasTembak.min or -20)
 local tembakMax = math.rad(batasTembak.max or 30)
@@ -17,14 +19,13 @@ local tembakMax = math.rad(batasTembak.max or 30)
 if not distant then
     tembakMin, tembakMax = math.min(tembakMin, math.rad(-25)), math.max(tembakMax, math.rad(35))
 end
-local distant = (def.customParams.dasar or def.name) == "artileri_ringan"
 local map = sp.GetUnitPieceMap(unitID)
 local turret = map.turret and piece("turret")
 -- Meriam tetap (Tank Destroyer): skrip memutar badan yang diam ke sasaran dan baru menembak setelah lurus ±3°.
 -- Tanpa ini peluru keluar 10-12° menyimpang dari arah laras (uji 2026-11-25).
 local tetap = not distant and not turret and #def.weapons > 0
-local putarBadan = distant or tetap
-local lontar = putarBadan and VFS.Include("gamedata/lontar.lua")
+local putarBadan = (distant and not turret) or tetap
+local lontar = (distant or tetap) and VFS.Include("gamedata/lontar.lua")
 local barrel = map.laras and piece("laras")
 local nano = map.nano and piece("nano")
 local muzzle = map.moncong and piece("moncong")
@@ -204,13 +205,19 @@ local function kembali(weapon)
     aimWatch = nil
 end
 
+local function masihBergerak()
+    local vx, _, vz = sp.GetUnitVelocity(unitID)
+    return vx and vx * vx + vz * vz > .02 ^ 2
+end
+
 function script.AimWeapon(weapon, heading, pitch)
     Signal(1)
     SetSignalMask(1)
+    if tembakSaatDiam and masihBergerak() then return false end
     if distant then
         local x, _, z = sp.GetUnitPosition(unitID)
         local range, selisih = arahLontar(weapon, x, z, sp.GetUnitHeading(unitID))
-        if not range or math.abs(selisih) > lurus then return false end
+        if not range or (not turret and math.abs(selisih) > lurus) then return false end
         pitch = lontar.sudut(range)
     elseif tetap then
         local x, _, z = sp.GetUnitPosition(unitID)
@@ -229,19 +236,33 @@ function script.AimWeapon(weapon, heading, pitch)
     end
     if turret then WaitForTurn(turret, y_axis) end
     if barrel then WaitForTurn(barrel, x_axis) end
+    if tembakSaatDiam and masihBergerak() then return false end
     return pitch >= tembakMin and pitch <= tembakMax
 end
 
+if tembakSaatDiam then
+    function script.BlockShot(weapon)
+        if masihBergerak() then return true end
+        local x, _, z = sp.GetUnitPosition(unitID)
+        local jarak = arahLontar(weapon, x, z, sp.GetUnitHeading(unitID))
+        return not jarak
+    end
+end
+
+-- Rig dengan recoil = {piece, jarak} memundurkan piece itu saja (Medium Artillery F1: tabung, selongsong
+-- di laras diam). Tanpa itu seluruh laras mundur 1,6 elmo seperti sebelumnya.
+local recoilPiece = rig.recoil and piece(rig.recoil.piece) or barrel
+local recoilJarak = rig.recoil and rig.recoil.jarak or 1.6
 local function recoil()
     Signal(2)
     SetSignalMask(2)
-    Move(barrel, z_axis, -1.6, 28)
-    WaitForMove(barrel, z_axis)
-    Move(barrel, z_axis, 0, 12)
+    Move(recoilPiece, z_axis, -recoilJarak, recoilJarak * 17.5)
+    WaitForMove(recoilPiece, z_axis)
+    Move(recoilPiece, z_axis, 0, recoilJarak * 7.5)
 end
 
 function script.Shot()
-    if barrel then StartThread(recoil) end
+    if recoilPiece then StartThread(recoil) end
     if gantiTiapTembak then gantiMoncong() end
 end
 

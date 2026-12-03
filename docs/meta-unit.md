@@ -24,7 +24,7 @@ Urutan disusun menurut dampaknya terhadap masalah "pertandingan tidak ada pemena
 
 - [ ] **Artileri berat / roket pengepungan.** Jarak 150 m atau lebih, lambat, mahal, dan punya bonus damage ke bangunan. Saat ini unit terjauh hanya Light Artillery (120 m, 300 HP), sehingga base yang dipertahankan sulit dibongkar. Padanan BAR: armmart, armmerl, dan LRPC statis.
 - [ ] **Tingkat teknologi (T2).** Pabrik lanjutan atau upgrade pabrik yang membuka unit lebih kuat. Dengan ini, keunggulan ekonomi bisa berubah jadi keunggulan kualitas, bukan hanya jumlah unit yang sama. Padanan BAR: lab T2 untuk bot dan kendaraan.
-- [ ] **Raider murni.** Cepat, HP rendah, murah, dan punya bonus damage ke extractor, pump, dan artileri. Tugasnya memaksa lawan menyebar pertahanan. Light Tank sekarang masih setengah raider, setengah tank. Padanan BAR: armflash, armpw, armfast.
+- [x] **Raider ekonomi.** Light Tank kedua fraksi punya 440 HP, gerak 7,4 m/s dan bonus damage ke Iron Extractor, Oil Pump, dan Iron Converter. AI menyiapkan Light Tank untuk raid, mendahulukannya saat membuat regu, dan mengarahkan tembakan ke ekonomi lawan yang terbuka. [Statistik dan hasil uji](serah-terima.md#2026-12-03-codex--kalibrasi-light-tank-sebagai-raider).
 
 ### Prioritas 2: counter yang jelas
 

@@ -64,6 +64,109 @@ Lihat `docs/tahapan.md`.
 **Sebelum berhenti (termasuk saat limit hampir habis):** tulis catatan di bagian 7 (paling atas): tanggal, agen, selesai, setengah jalan (file mana, langkah berikut persisnya), hasil uji, yang menunggu keputusan user. Commit hanya kalau user minta, dan hanya file milikmu.
 
 ## 7. Catatan sesi (terbaru di atas)
+### 2026-12-03, Codex — Ekonomi produksi dan Medium Artillery AI
+
+- ✅ User meminta adaptasi pilihan tingkat ekonomi ala BARbarian di Vehicle Factory dan uji F1 vs F2 sebagai penonton. AI mempunyai tiga campuran produksi mulai dari pemasukan efektif 0, 7, dan 12 besi/detik. Pemasukan efektif dibatasi kemampuan energi selama 30 detik memakai rasio biaya energi/besi 3,5. Medium Artillery tersedia setelah ambang 7, dengan batas 2 lalu 4 per tim dan tambahan bobot sesuai jumlah menara musuh yang diketahui. Cadangan besi dibelanjakan bertahap seperti produksi sebelumnya.
+- Light dan Medium Artillery berbagi jalur pengepungan dan formasi tembak. AI memakai jangkauan masing-masing unit untuk slot tembak dan menjaga jarak tembak minimum artileri. Light Artillery tetap diprioritaskan untuk tugas jaga radar atau ladang sendiri.
+- Uji grafis Limestone Valley seed 1, AI Expert F1 melawan F2, 4v4, penonton, setelan 12×. Snapshot di frame 54.000, jendela dipause di frame 54.001. Empat HQ per fraksi masih berdiri. F1/F2 menyelesaikan 261/336 unit tempur, 30/23 insinyur, dan 187/234 bangunan. Ada 89/196 unit tempur tersisa. Medium Artillery naik dari 0/0 pada uji acuan menjadi 5/12. Medium Artillery menembakkan 427/402 peluru (F1 menembak rentetan), dengan 5/119 peluru dibidik ke pertahanan dari luar jangkauan senjatanya dan 4/58 kejadian damage pada bangunan bersenjata.
+- [Produksi per tim](../.cache/uji-ronde/produksi-artileri-expert-window-1/produksi-per-tim.csv) · [Snapshot tiap lima menit](../.cache/uji-ronde/produksi-artileri-expert-window-1/produksi-per-5-menit.csv) · [Log jendela Recoil](../.cache/uji-ronde/produksi-artileri-expert-window-1/uji.log).
+
+### 2026-12-03, Codex — Sensus produksi Expert 4v4
+
+- Uji Limestone Valley Deathmatch seed 1 memisahkan F1 di tim 0–3 dan F2 di tim 4–7. Kedelapan tim aktif sebagai AI Expert. Jendela Recoil berjalan dengan target 12× dan mencapai frame 54.000. Kontak tempur pertama pada 3:59,1. Kedua fraksi masih memiliki empat HQ saat pengambilan data. Rekap jendela cocok dengan salinan headless pada snapshot 5, 10, 15, dan 20 menit.
+- Produksi selesai F1/F2 berjumlah 267/306 unit tempur, 35/28 insinyur, dan 197/201 bangunan. Light Tank 15/14, Medium Tank 29/40, Heavy Tank 41/48, Tank Destroyer 48/45, dan Rocket Robot 84/86. Kedua fraksi menghasilkan nol Medium Artillery. Unit selesai yang kemudian hancur tetap dihitung. Pada menit 30, masih ada 88/177 unit tempur aktif dan masing-masing empat Command Core.
+- [Produksi per tim](../.cache/uji-ronde/produksi-expert-f1-vs-f2-30m-window-1/produksi-per-tim.csv) · [Snapshot tiap lima menit](../.cache/uji-ronde/produksi-expert-f1-vs-f2-30m-window-1/produksi-per-5-menit.csv) · [Log jendela Recoil](../.cache/uji-ronde/produksi-expert-f1-vs-f2-30m-window-1/uji.log).
+
+### 2026-12-03, Codex — Kalibrasi Light Tank sebagai raider
+
+- ✅ User meminta kalibrasi Light Tank supaya perannya jelas dan dipakai AI. Kedua fraksi memakai 440 HP, 120 besi, 420 energi, waktu buat 12 detik, 7,4 m/s, akselerasi 5,2 m/s², putar badan 145°/detik dan pandangan 42 m. Jangkauan meriam 28 m dan reload 1,65 detik. Damage nominal 44 ke unit ringan, 22 ke armor berat dan struktur, serta 39,6 ke Iron Extractor, Oil Pump dan Iron Converter.
+- AI memberi bobot produksi tambahan saat menyiapkan raid, mendahulukan Light Tank untuk kuota raid, mengelompokkannya dalam regu tersendiri, dan memberi perintah serang saat target ekonomi terlihat dan masuk jangkauan. Pembobotan gaya Expert mengambil kelas armor dari UnitDef.
+- Uji damage Recoil lulus untuk seluruh target ekonomi, serta HQ, menara, dan pabrik sebagai kontrol. Limestone Valley Expert 4v4 seed 1 hingga menit 15 menghasilkan 16 Light Tank, empat perintah serang langsung ke bangunan ekonomi, 36 benturan, dan dua bangunan ekonomi dihancurkan. Kedua fraksi mencatat benturan. Headless melaporkan atlas groundFX saat pemuatan, sementara simulasi selesai. Uji grafis Central Hill menampilkan stat dan bonus ekonomi di kartu produksi. [Log Expert](../.cache/uji-ronde/light-tank-expert-final-1/uji.log) · [Kartu Light Tank](../.cache/uji-visual/light-tank-hud/shot-00-light-tank.png).
+- Satu duel frontal Central Hill dengan 600 besi per pihak. Kelima Light Tank F2 hancur, sementara dua Medium Tank F1 bertahan dengan total 1.369,8 HP. [Log duel](../.cache/uji-visual/light-tank-duel/infolog.txt).
+
+### 2026-12-03, Codex — Kelas Light dan Medium Tank
+
+- Light Tank F1 dan F2 masuk armor `ringan` dan tampil sebagai “Fast flanking tank”. Medium Tank tetap masuk armor `berat` dan tampil sebagai “Frontline tank”. AI menghitung armor lawan dari UnitDef untuk pembobotan produksi. Biaya, HP, mobilitas, meriam, dan roster pabrik menggunakan angka yang sama.
+- Uji Recoil Central Hill lulus untuk roster, kelas dan damage nominal di kedua fraksi. Contoh meriam Light Tank memberi 50 damage nominal ke armor ringan dan 30 ke armor berat. Dua kartu produksi F2 lulus cek visual. [Light Tank](../.cache/uji-visual/kelas-tank/shot-00-light-tank.png) · [Medium Tank](../.cache/uji-visual/kelas-tank/shot-01-medium-tank.png) · [Log](../.cache/uji-visual/kelas-tank/infolog.txt).
+
+### 2026-12-03, Codex — Hentakan dan jejak artileri
+
+- ✅ Permintaan user. Model Recoil Medium F2 memisahkan tabung dari dudukan elevasi dan soket. Hanya tabung yang mundur 15 cm. Kecepatan awal semua peluru artileri dinaikkan 1,6×. Jejak asap memakai kepulan tipis berdurasi 0,45 detik, dan kilatan moncong 0,07 detik.
+- Uji grafis Central Hill lulus. Medium F2 mencapai sasaran uji 120 m dalam 3,23 detik dengan dudukan dan soket stabil saat recoil. Medium F1 tetap menembakkan rentetan tiga peluru pada 120 dan 150 m. [Catatan dan screenshot](medium-artileri-fraksi-2.md#revisi-hentakan-dan-jejak-peluru).
+
+### 2026-12-03, Codex — Integrasi Medium Artillery F2
+
+- ✅ User “gua setujui statistiknya, integrasikan ke game”. Model dan bangkai `medium_artileri_f2`, rig dan atlas kandidat dipasang di game. Vehicle Factory F2 punya kartu produksi. Gerak 3,8 m/s, turret 360°, satu peluru standar 115 tiap 3 detik, jangkauan 30–150 m, diameter splash 11 m dan sebaran hingga radius 9 m. Senjata berbagi suara dan efek keluarga artileri.
+- Uji Recoil Central Hill lulus produksi dan bangkai, sembilan tembakan ke belakang tanpa putar sasis, asal peluru di soket, serta pembatas tembak saat berjalan dan di bawah 30 m. [Rincian, screenshot dan hasil uji](medium-artileri-fraksi-2.md#integrasi-ke-game).
+
+### 2026-12-03, Codex — Paket kandidat Medium Artileri F2
+
+- Paket `medium_artileri_f2` siap di `.cache/kandidat/fraksi-2/medium-artileri/`. Hidup 5.912 segitiga tersimpan dan 4.568 per pose Recoil. Bangkai 1.171 setelah pembersihan satu segitiga duplikat. Uji visual lulus untuk tiga warna, 168 pergantian fase track, empat arah turret, elevasi 55°, soket dan bangkai. Pendaftaran roster dan perilaku bidik F2 menyusul. [Paket dan uji](medium-artileri-fraksi-2.md#paket-kandidat-recoil).
+
+### 2026-12-03, Codex — Bangkai Medium Artileri F2
+
+- Bangkai satu mesh, 1.172 segitiga, atlas PBR 1K, tanpa emisi dan mask tim. Audit buka ulang lulus untuk UV, tekstur terkemas, dan 205 frame model hidup. Barisan 1:1 dibuka di Blender. Menunggu penilaian untuk ekspor kandidat. [File dan render](medium-artileri-fraksi-2.md#bangkai-untuk-penilaian).
+
+### 2026-12-02, Codex — UV dan bake 2K Medium Artileri F2
+
+- Atlas 2048² dan sembilan PNG terkemas telah diuji ulang. Mask tiga gelang laras dan pelat turret bekerja pada tiga warna. 5.240 segitiga dan 205 frame rig cocok. Salinan tekstur dibuka di Blender, menunggu penilaian sebelum tahap bangkai. [File, render dan audit](medium-artileri-fraksi-2.md#uv-dan-bake-pbr-2k).
+
+### 2026-12-02, Codex — Strip warna tim pada laras Medium Artileri F2
+
+- Tiga strip melingkar ditambahkan di tengah laras sebagai material prosedural. Versi 5.240 segitiga telah dibuka di Blender. Tiga warna dan 205 frame rig cocok pada audit. Mask laras tersedia untuk bake berikutnya. [File dan render](medium-artileri-fraksi-2.md#tiga-strip-warna-tim-pada-laras).
+
+### 2026-12-02, Codex — Mesh game Medium Artileri F2
+
+- Penggabungan 56 menjadi 14 mesh dengan 5.240 segitiga. Audit geometri 21 pose, 205 frame rig, dan buka ulang lulus. Salinan mesh game dibuka di Blender. Menunggu penilaian sebelum UV dan bake PBR. [Blender dan audit](medium-artileri-fraksi-2.md#mesh-game).
+
+### 2026-12-02, Codex — Turret 360° Medium Artileri F2
+
+- Kandidat Blender memakai dudukan turret mundur 32 cm dari posisi detail sebelumnya. Uji 4.320 kombinasi putaran dan elevasi lulus, termasuk gerak soket dan roda sepanjang demo. Salinan 5.240 segitiga dibuka di jendela Blender yang ada. Menunggu penilaian sebelum gabung mesh. [Revisi dan audit](medium-artileri-fraksi-2.md#revisi-turret-360).
+
+### 2026-12-02, Codex — Detail dan rig Medium Artileri F2
+
+- Salinan Blender detail dan rig berisi 5.240 segitiga. Poros roda mengikuti blockout yang dikoreksi. Uji seluruh 205 frame, 616 kombinasi bidik 0°–55° dan ±25°, serta 20 pose miring lulus. Menunggu penilaian sebelum gabung mesh. [Blender, render, dan angka](medium-artileri-fraksi-2.md#detail-dan-rig-untuk-penilaian).
+
+### 2026-12-02, Codex — Posisi roda Medium Artileri F2
+
+- Roda dikembalikan ke posisi sumber. Sabuk selebar 49 cm dan relief patin disesuaikan dengan celah buatan user. Audit pose netral mendapat selisih poros 0 m setelah penempatan model ke lantai dan nol irisan dengan sasis. Blockout kini 4.804 segitiga. [Render dan audit](medium-artileri-fraksi-2.md#blockout-untuk-penilaian).
+
+### 2026-12-02, Codex — Build Windows dan blockout Medium Artileri F2
+
+- Paket `dist/windows/RTS-PC-v3-win-x64.exe` dibangun dari workspace dengan ID `52e7a1cd4bbc` (276.661.480 byte). CRC, 612 berkas game, 10 berkas menu, 5 peta, ekstraksi launcher, dan pembukaan menu dari runtime ekstraksi lulus. [Audit paket](../.cache/uji-build/52e7a1cd4bbc/laporan.json). Kandidat Medium Artileri F1 dan F2 belum terdaftar di game utama saat paket dibangun.
+- Model pengguna `medium-artillery-tank-f2.blend` dilanjutkan ke blockout Mode B. Kedua track, 18 roda, dan rangka suspensi tampak di Blender. Jumlah 4.824 segitiga. Sumber lulus SHA-256 dan salinan kerja dibuka ulang di jendela Blender yang sama. Menunggu penilaian skala dan track sebelum detail dan rig. [Model dan render](medium-artileri-fraksi-2.md).
+
+### 2026-12-02, Claude — demo Blender artileri F1 menembak medium tank, aus versi RTS
+- Semua di `../blender-assets/fraksi-1/efek/artileri-hit-unit/`: `demo_artileri_kena_tank.py` → `artileri-kena-tank-demo.blend` + `.mp4` + `laporan-artileri-kena-tank.json`. Sumber build: `medium-artilery-tank-f1-demo-tembak-cat-aus.blend` milik GPT (tidak diubah, dibuka lalu save-as).
+- Isi (permintaan user berurutan): peluru kena atap turret Medium Tank F1 di frame 78 dengan resep hit unit game; debu tanah kena hempasan tembakan (48 gumpal volume + 18 kerikil, "ketika menembak debu di sekitar tank terkena impact"); recoil hanya tabung dari bibir selongsong (y 1,72 m), selongsong/sungsang/recuperator diam ("terdorong kebelakang dari sini, bukan semuanya").
+- Aus RTS ("poles lagi biar keliatan dari kamera rts"): `../blender-assets/fraksi-1/medium-artilery-tank-f1-review/bake_aus_rts_artileri_f1.py` memakai data tepi dan fungsi bake GPT. Kelupasan 2,5–10,5 cm, karat lipatan, dan lelehan karat 0,2–0,75 m di pelat tegak masuk ke folder baru `tekstur-artileri-f1-cat-aus-rts/`. Hasilnya 682k texel tersentuh, GPT 295k. Atlas GPT `tekstur-artileri-f1-cat-aus/` tetap.
+- User setuju dan minta simpan ke kandidat. Hasilnya `../blender-assets/fraksi-1/medium-artilery-tank-f1-review/medium-artilery-tank-f1-kandidat.blend` (`simpan_kandidat_artileri_f1.py`, `laporan-kandidat-final.json`), dicatat di `docs/medium-artileri-fraksi-1.md` bagian "Kandidat final". Laras dipisah jadi `laras` + piece `tabung` (empty `tabung`, soket `moncong` pindah ke sana), total tetap 5.992 segitiga.
+- Paket kandidat Recoil selesai di `.cache/kandidat/fraksi-1/medium-artileri/` (kunci `medium_artileri`). Hasil: 5.992 segitiga tersimpan, 4.732 tampil, 8 fase track dari muka luar patin, rig dengan `recoil = {piece = "tabung", jarak = 1.84}`. Uji salinan game lulus untuk tiga tim, gerak, elevasi 30°/60°, recoil tabung 1,839 elmo, dan bangkai. Detail di `docs/medium-artileri-fraksi-1.md` bagian "Paket kandidat Recoil".
+- Revisi setelah uji (user: "turunin", "ujung moncong ... biar ga kotak", "tracknya gapunya pola track"):
+  - rem moncong diganti drum bulat; total model 6.000 segitiga;
+  - track jadi 4 fase dengan muka luar + ujung luar patin, ditambah pola grouser/celah yang dilukis ke tex1;
+  - pantulan tex2 di track, sabuk, roda, dan sekitar cakar dikali 0,35.
+  Saran statistik `medium_artileri` sudah disampaikan ke user tapi belum disetujui dan belum dipasang.
+- Senjata: user minta burst 5, lalu revisi jadi 3 ("kurangin 3x aja, tiap tembakan jeda 1 detik, jeda untuk burstnya 3 detik"), plus debu hempasan masuk game. Uji lewat `../blender-assets/fraksi-1/medium-artilery-tank-f1-review/uji_tembak_artileri_f1.py` (`--asli` untuk game terpasang). Hasil: 3 × 75 dmg, selang 1 s, `jeda` 5 (reload Recoil dihitung dari peluru pertama), sebaran 8 m di 160 m, dan debu `debuTembak`. Statistik ✅ disetujui user ("gua setuju statistiknya darinusulan lu").
+- **Terintegrasi** (user: "yes tolong sekalian integrasikan"). Aset dipasang lewat `tools/pasang_medium_artileri_f1.py`. Kode berubah di file berikut:
+  - `fraksi1.lua`, `unit_fraksi1.lua`, `lintasan_meriam.lua`, `efek_tempur_v2.lua`;
+  - `markas.lua` (opsi Vehicle Factory), `fraksi2.lua` (dikecualikan dari pabrik F2), `defs.lua` (track/kawah), `ikon_unit.lua`, `mesin_kendaraan.lua`, `hud.lua`.
+  Regresi `tools/uji_kontrol.py`:
+  - Lulus: koridor, koridor-stop, rally, rally-barat, artileri.
+  - Gagal: `lereng_curam` ("tembakan semestinya tertahan") dan `radar` (sensor/kunci). Hasil sama persis di salinan game tanpa perubahan ini (A/B), jadi bukan regresi integrasi. Ini masalah lama dan belum diselidiki.
+  - Jebakan: `uji_kontrol.py` tidak menyetel `TextureMemPoolSize`, sehingga headless macet di pool tekstur bawaan 512 MB. Tulis `springsettings.cfg` berisi `TextureMemPoolSize=1536` ke `.cache/uji-kontrol/<case>/` sebelum menjalankannya.
+  Rincian di `docs/medium-artileri-fraksi-1.md` bagian "Integrasi ke game". Belum: AI belum membangunnya (user: "untuk ai nanti dulu"), suara tembak sendiri (sementara salinan Light Artillery), LOD, dan padanan F2. Belum di-commit.
+- Jebakan: Blender `-b` tidak punya `bpy.context.window`, jadi pakai `temp_override(scene=..., view_layer=...)`. `matrix_world` di scene yang tidak aktif bisa basi; untuk reparent dengan induk identitas, pakai transform lokal.
+- Langkah berikut dari user: riset medium artileri F2.
+
+### 2026-12-01, Claude — efek artileri kena unit
+- User: "buat effect peluru artileri hit ke unit, gua pengen ratusan percikan api menyala menyebar, demoin di blender" lalu "lanjut integrasi dan uji di game". Demo: `../blender-assets/fraksi-1/efek/artileri-hit-unit/` (`hit_unit_demo.py`, `profil-hit-unit.json`, `lembar-*.jpg`).
+- Alur: `efek_benturan_tanah.lua` (synced) mengirim artileri yang kena unit ke `GG.FxHitArtileriV2` di `efek_tempur_v2.lua`, menggantikan sprite baja lama untuk artileri saja. Normal pelat: atap (di atas 70% tinggi unit) atau samping (mendatar dari pusat unit). Unsynced `hitUnit()`: kilau, lampu, api kejut kecil (R 1,1 m, 3 lobus), 4 asap tipis, lalu `hancur.Hit()`.
+- `efek_hancur_v2.lua`: per jenis serpihan kini ada bias arah (`condong`, pantulan peluru + normal), jeda lahir, warna dasar/pijar (`cat`), dan warna 5 (ramp percikan demo). Per hit ada 650 percikan, 180 pantulan, 45 lelehan, dan 60 pecahan. Batas kejadian aktif dinaikkan dari 48 ke 96.
+- Percikan memakai lebar minimal 1,2 piksel (`garis = 2`). Terangnya dikali cakupan, karena garis 1–2 cm tidak terlihat dari kamera RTS tanpa AA (uji tanpa ini: semprotan menghilang di frame 8+).
+- Uji: hook `hit_artileri.lua` di scratchpad memilih titik peta yang jauh dari semua unit skenario. Artileri tim 1 dibantu radar tim 1 (saran user) menembak medium tank yang diam, lalu pause di frame demo. Run `.cache/uji-visual/hit-art-4` (dekat) dan `hit-art-rts`. Kena langsung di frame 195, 600–720 fps di 960x540. Regresi efek hancur (`hancur-regresi`) identik dengan v6.
+- Jebakan: run pertama memotret peluru `rts_meriam_medium` milik unit skenario, bukan artileri. Cek nama senjata di `Explosion` sebelum menilai efek. Recoil meledakkan peluru di kulit volume tabrak (3,9 m di atas tanah untuk medium tank), jadi api sedikit di atas atap.
+
 ### 2026-12-01, Claude — efek hancur v2 (unit dan bangunan)
 - User: "buatin efek hancur baru ... api kejut ... ribuan serpihan terlempar, buat demonya di blender" lalu "integrasikan ke game tanpa menguraangi grafis ledakan, harus sama ama di blender". Demo: `../blender-assets/fraksi-1/efek/ledakan-hancur-v2/` (`hancur_demo.py`, `profil-hancur.json`, `lembar-*.jpg`).
 - Game: `death()` di `LuaRules/Gadgets/efek_tempur_v2.lua` memakai resep demo (kilau, lampu, kilat tanah, cincin, api kejut inti + 7/11 lobus mekar 0,12 dtk, 22 debu krem, 8 asap gelap, +6 debu bangunan). Radius api: unit 3,8 m x skala, bangunan 0,55 x lebar tapak (synced kini mengirim lebar tapak).
