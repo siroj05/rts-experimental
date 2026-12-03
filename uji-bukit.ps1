@@ -40,7 +40,7 @@ $mapArchives = if ($Hijau) {
 } elseif ($Tempur -or $Langsung) {
     'bukit-tengah-1v1'
 } else {
-    @('bukit-tengah-1v1', 'lembah-sungai-1v1', 'lintasan-pinus-4v4', 'punggung-hijau-4v4')
+    @('bukit-tengah-1v1', 'lembah-sungai-1v1', 'lintasan-pinus-4v4', 'punggung-hijau-4v4', 'lembah-kapur-4v4')
 }
 foreach ($archive in $mapArchives) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "maps/$archive.sdz") -Destination $maps -Force
@@ -57,10 +57,10 @@ if ($Hijau) {
 } else {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'menu/RTSPCMenu.sdd') -Destination $games -Recurse -Force
     $luaMenu = Join-Path $games 'RTSPCMenu.sdd/LuaMenu'
-    foreach ($source in @('skenario/bukit.lua', 'skenario/bukit-start.txt', 'skenario/sungai.lua', 'skenario/sungai-start.txt', 'skenario/pinus.lua', 'skenario/pinus-start.txt', 'skenario/hijau.lua', 'skenario/hijau-start.txt', 'profil_ai.lua')) {
+    foreach ($source in @('skenario/bukit.lua', 'skenario/bukit-start.txt', 'skenario/sungai.lua', 'skenario/sungai-start.txt', 'skenario/pinus.lua', 'skenario/pinus-start.txt', 'skenario/hijau.lua', 'skenario/hijau-start.txt', 'skenario/kapur.lua', 'skenario/kapur-start.txt', 'profil_ai.lua')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "game/RTSPC.sdd/gamedata/$source") -Destination $luaMenu -Force
     }
-    foreach ($source in @('mapinfo-bukit-tengah.lua', 'mapinfo-lembah-sungai.lua', 'mapinfo-lintasan-pinus-4v4.lua', 'mapinfo-punggung-hijau-4v4.lua')) {
+    foreach ($source in @('mapinfo-bukit-tengah.lua', 'mapinfo-lembah-sungai.lua', 'mapinfo-lintasan-pinus-4v4.lua', 'mapinfo-punggung-hijau-4v4.lua', 'mapinfo-lembah-kapur-4v4.lua')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "maps/$source") -Destination $luaMenu -Force
     }
     $arguments += @('--menu', 'RTSPCMenu.sdd')

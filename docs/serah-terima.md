@@ -87,12 +87,11 @@ Lihat `docs/tahapan.md`.
 - HUD (`LuaUI/hud.lua`): panel Deathmatch 300 × 42 satu baris (TEAM 1 / TEAM 2 dengan strip dan bar warna tim, tujuan pindah ke tooltip). Sumber daya 160 × 54 di kanan atas, Iron di atas dan Energy di bawah dengan ikon batang besi dan petir. Layar hasil memakai "Team 1/2 wins" dengan strip warna pemenang.
 - `LuaUI/main.lua`: warna kubu HUD dibaca dari `Spring.GetTeamColor` tim pertama tiap kubu. Play Again membawa `tingkat_ai_<tim>` dan warna tim.
 - Uji: `tools/uji_menu.py` 1v1, 4v4, dan palet terbuka tanpa error ([1v1](../.cache/uji-menu/tim-slot-1/shot-01.png), [4v4 + palet](../.cache/uji-menu/tim-slot-1/shot-02.png)). Start script hasil menu diperiksa di `.cache/uji-menu/tim-slot-skrip/uji.log`. HUD Central Hill dengan warna teal/oranye 1280 × 720 tanpa error Lua: [HUD](../.cache/uji-visual/hud-ringkas-2/shot-00-hud-pabrik.png). Layar hasil dan menu jeda belum difoto ulang. Belum di-commit.
-### 2026-12-03, Codex — HUD dan menu putih dengan biru langit
 
-- User memilih tile putih dan biru langit pucat. Skirmish dan menu jeda memakai palet tersebut. HUD meletakkan minimap di kiri atas dan sumber daya di kanan atas, dengan Iron abu-abu dan Energy kuning.
-- 33 potret HUD dibuat ulang dari warna atlas aktif, termasuk camo kedua fraksi. Potret seleksi dan produksi memakai RGB atlas. Geometri render potret memakai kedalaman per piksel dan UV interpolasi. Buildpic yang dipakai engine tetap di folder `unitpics`.
-- Peluncur `uji-bukit.ps1` melengkapi arsip dan data Limestone Valley untuk dropdown pada instalasi bersih. Uji grafis Recoil memeriksa menu dan dropdown pada 1280 × 720, serta HUD Central Hill F1 dan Limestone Valley F2 pada 1280 × 720 / 1880 × 1040. Hitbox minimap dan sumber daya, klik produksi, badge antrean, seleksi unit, dan menu jeda diperiksa.
-- [Skirmish](../.cache/uji-menu/tema-langit-1280/shot-00.png) · [HUD F1](../.cache/uji-visual/tema-langit-final-f1/shot-01-produksi-camo.png) · [HUD F2](../.cache/uji-visual/tema-langit-final-f2b/shot-01-produksi-camo.png).
+### 2026-12-03, Codex — Data Limestone Valley untuk peluncur Skirmish
+
+- Peluncur `uji-bukit.ps1` menyalin arsip peta, skenario, start script, dan mapinfo Limestone Valley ke instalasi lokal saat membuka Skirmish. Berkas dicek terhadap entri peta di menu.
+- User membatalkan eksperimen HUD putih beserta potret camo percobaan. Menu dan HUD final mengikuti commit `ef2ae43`.
 
 ### 2026-12-03, Codex — Ekonomi produksi dan Medium Artillery AI
 
