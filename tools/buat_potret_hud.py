@@ -19,7 +19,7 @@ MODELS = (
 SIZE = 256
 
 
-def potret(model, target):
+def potret(model, target, warna_asli=False):
     gltf, blob = load_glb(GAME / "objects3d" / f"{model}.glb")
     with Image.open(GAME / "unittextures" / f"{model}-tex1.png") as atlas:
         color_map = np.array(atlas)
@@ -65,8 +65,11 @@ def potret(model, target):
     ix = (coords[:, 0] * color_map.shape[1]).astype(int).clip(0, color_map.shape[1] - 1)
     iy = (coords[:, 1] * color_map.shape[0]).astype(int).clip(0, color_map.shape[0] - 1)
     texels = color_map[iy, ix].astype(float)
-    luminance = texels[:, :3] @ [0.24, 0.64, 0.12]
-    colors = luminance[:, None] * [0.93, 1.06, 1.08] + [24, 29, 33]
+    if warna_asli:
+        colors = texels[:, :3] + 18
+    else:
+        luminance = texels[:, :3] @ [0.24, 0.64, 0.12]
+        colors = luminance[:, None] * [0.93, 1.06, 1.08] + [24, 29, 33]
     colors[texels[:, 3] > 127] *= [0.77, 1.09, 1.26]
     light = np.array([-0.41, 0.34, 0.85])
     lighting = 0.53 + 0.55 * np.clip(normals @ light, 0, 1)

@@ -48,6 +48,12 @@ local profil = {
         ekspansiJeda = 6, ekspansiLuarMulai = 45, besiPerInsinyur = 8, stokPabrik = 1000,
         raidMulai = 60, raidMinPasukan = 2, raidRegu = 4, raidMaks = 8, counter = 1.15,
         kekuatanRegu = 450,
+        -- ✅ User 2026-12-04 ("boleh A+C", keluhan: "AI gapernah menyerbu dalam bentuk kelompok besar"), acuan BARb:
+        -- gabungBesar = regu kecil yang aman menyusul regu lebih besar di dekatnya tanpa batas ukuran (bukan hanya regu lemah).
+        -- serbuSemua = rencana serbu markas memanggil semua regu ke satu titik kumpul dan berangkat saat kekuatan gabungan
+        -- >= serbuRasio x ancaman di markas sasaran dan >= serbuMin besi.
+        gabungBesar = true, gabungJarak = 2600,
+        serbuSemua = true, serbuRasio = 1.5, serbuMin = 2400,
         pengintaiAwal = true,
         ambangBesiKonverter = .99,
         otak = "brutal", belajar = 1, mundur = true, hatiHati = true, bersihkan = true,

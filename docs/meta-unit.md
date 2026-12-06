@@ -28,7 +28,7 @@ Urutan disusun menurut dampaknya terhadap masalah "pertandingan tidak ada pemena
 
 ### Prioritas 2: counter yang jelas
 
-- [ ] **Riot.** Jarak dekat, damage area, tahan banting, untuk counter spam Infantry/Rocket Robot. Padanan BAR: armwar, ditambah tank flak atau api.
+- [x] **Riot.** Riot Tank dan Anti-Swarm Robot tersedia di kedua fraksi. AI memesan sesuai nilai besi infanteri yang terlihat dan pagu counter bersama. [Logika dan uji](produksi-ai-anti-gerombolan.md).
 - [ ] **Skirmisher jarak menengah murah.** Jarak 44–55 m, HP rendah, untuk menghukum unit lambat. Tank Destroyer sekarang mahal dan berperan anti-tank. Padanan BAR: armrock, armjanus.
 - [ ] **Tabel counter tertulis.** Satu tabel "X kalah dari Y". Setiap peran wajib punya minimal satu counter dan satu mangsa, lalu diuji lewat duel 1v1 dengan nilai besi yang sama.
 

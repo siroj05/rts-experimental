@@ -859,7 +859,13 @@ local function infoKartu(def, hit, lebarLayar, tinggiLayar)
         local burst = (w.salvoSize or 1) > 1 and (" ×" .. w.salvoSize) or ""
         local ringan = w.damages[idArmor.ringan or 0] or w.damages[0] or 0
         local berat = w.damages[idArmor.berat or 0] or ringan
-        tambah("Damage", angka(ringan) .. burst .. " light · " .. angka(berat) .. burst .. " heavy")
+        local infanteri = idArmor.anti_swarm_infanteri and w.damages[idArmor.anti_swarm_infanteri]
+        if infanteri and infanteri > ringan then
+            tambah("Damage", string.format("%.2f%s light · %.2f%s heavy", ringan, burst, berat, burst))
+            tambah("Vs. infantry", string.format("%.2f", infanteri) .. burst)
+        else
+            tambah("Damage", angka(ringan) .. burst .. " light · " .. angka(berat) .. burst .. " heavy")
+        end
         local bonusEkonomi = tonumber(w.customParams.bonus_ekonomi)
         if bonusEkonomi then
             local struktur = w.damages[idArmor.bangunan or 0] or ringan

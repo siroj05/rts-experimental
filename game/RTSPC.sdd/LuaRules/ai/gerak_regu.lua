@@ -66,7 +66,7 @@ local function GerakBaru(panas)
             if not move then return false end
             if not diperiksa[move.id] then
                 -- Sisakan anggaran pencarian jalur untuk regu yang sedang bertempur.
-                if jatah <= 8 then return false end
+                if jatah <= 8 then return nil end
                 local sx, _, sz = sp.GetUnitPosition(u)
                 local _, _, panjang, puncak = ukurJalur(move.id, sx, sz, x, z, math.max(120, kuat))
                 if not panjang or panjang > jarakMaks or puncak > .7 then return false end

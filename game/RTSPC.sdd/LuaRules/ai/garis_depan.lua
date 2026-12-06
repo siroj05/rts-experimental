@@ -14,6 +14,7 @@
 -- fraksinya sendiri. sama(a, b) benar kalau kedua def berpadanan (gamedata/fraksi.lua).
 local dasarDef = VFS.Include("gamedata/fraksi.lua").dasar
 local GerakBaru = VFS.Include("LuaRules/ai/gerak_regu.lua")
+local BalaBot = VFS.Include("LuaRules/ai/bala_bot.lua")
 local FormasiTembak = VFS.Include("LuaRules/ai/formasi_tembak.lua")
 local Pengepungan = VFS.Include("LuaRules/ai/pengepungan.lua")
 local function sama(a, b) return a ~= nil and b ~= nil and dasarDef[a] == dasarDef[b] end
@@ -42,6 +43,7 @@ function M.baru(c)
     local rencanaMarkas = {fase = "siap", anggota = {}}
     local posisiTembak, bidikUnit, bidikAktif = {}, {}, {}
     local jumlahFormasi, jumlahSlotTembak, mulaiSerbu, batalKumpul = 0, 0, 0, 0
+    local serbuTerbesar = 0
     local jalurSerbu, cekJalur, sasaranArtileri = nil, 0, {}
     local bukaJalur, gantiJalur, gantiMarkas, tugasArtileri, gerakRaid = 0, 0, 0, 0, 0
 
@@ -56,6 +58,7 @@ function M.baru(c)
         return los and (los.los or los.radar)
     end
     local gerak = tugasRegu and GerakBaru(panas)
+    local balaBot = tugasRegu and BalaBot(c.tim, reguUnit)
     local kepung = tugasRegu and Pengepungan.baru(panas,
         function(x, z) return panasGerak[idx(sel(x, z))] or 0 end, terlihat, c.lontar.jarakMin)
 
@@ -706,12 +709,19 @@ function M.baru(c)
 
     function o.Hancur(unit)
         if gerak then gerak.lepas(unit) end
+        if balaBot then balaBot.lepas(unit) end
         bidikUnit[unit] = nil
         perebut[unit], tujuanUnit[unit] = nil, nil
         reguUnit[unit] = nil
         if kepung then kepung.hapus(unit) end
         sasaranArtileri[unit] = nil
         if jalurSerbu and jalurSerbu.blok == unit then cekJalur = 0 end
+    end
+
+    function o.KebutuhanBot() return balaBot and balaBot.kebutuhan() end
+
+    function o.Kontak(unit, frame)
+        if balaBot then balaBot.kontak(unit, frame) end
     end
 
     -- Intel memakai LOS dan radar sekutu. Regu serta kesiapan serbu dihitung per tim.
@@ -775,7 +785,36 @@ function M.baru(c)
 
     local function calonSerbu(tempur, lama, menit)
         local kelompok, urut = {}, {}
-        if tugasRegu then
+        if tugasRegu and c.tingkat.serbuSemua then
+            -- Semua regu dinilai sebagai satu pasukan. Titik kumpul tetap di regu terkuat agar regu lain yang menyusul.
+            local semua, kuatRegu, terkuat = {}, {}, nil
+            for _, u in ipairs(tempur) do
+                local id = reguUnit[u]
+                if id then
+                    semua[#semua + 1] = u
+                    kuatRegu[id] = (kuatRegu[id] or 0) + nilaiUnit(u, sp.GetUnitDefID(u))
+                    if not terkuat or kuatRegu[id] > kuatRegu[terkuat] or (kuatRegu[id] == kuatRegu[terkuat] and id < terkuat) then
+                        terkuat = id
+                    end
+                end
+            end
+            if #semua < 8 then return end
+            local inti = {}
+            for _, u in ipairs(semua) do if reguUnit[u] == terkuat then inti[#inti + 1] = u end end
+            local x, z = titikKumpul(inti)
+            local t = pilihMarkas(x, z, lama)
+            if not t then return end
+            local kuat = 0
+            for _, u in ipairs(semua) do kuat = kuat + nilaiUnit(u, sp.GetUnitDefID(u)) end
+            local ancaman = math.max(300, panas(t.x, t.z), panasDi(t.x, t.z, 2 * S) * .3)
+            if kuat >= (c.tingkat.serbuMin or 0) and kuat >= (c.tingkat.serbuRasio or 1.5) * ancaman then
+                -- Regu terkuat sering sedang bertempur di garis depan. Unit FIGHT yang menuju ke sana ikut terseret
+                -- bentrokan dan tidak pernah tiba, jadi gelombang berkumpul di titik siap jika lokasi itu panas.
+                if panasDi(x, z, S) > .25 * kuat then x, z = titikSiap() end
+                return {id = terkuat, x = x, z = z, t = t, semua = true}
+            end
+            return
+        elseif tugasRegu then
             for _, u in ipairs(tempur) do
                 local id = reguUnit[u]
                 if id and not kelompok[id] then
@@ -817,6 +856,7 @@ function M.baru(c)
                     local t = calon.t
                     r.x, r.z, r.unit = t.x, t.z, t.unit
                     r.kx, r.kz, r.regu = calon.x, calon.z, tugasRegu and calon.id or nil
+                    r.semua = calon.semua
                     r.fase, r.mulai, r.anggota = "kumpul", frame, {}
                     r.ceksasaran, r.blokSejak, r.menungguSejak, r.gagal = frame, nil, nil, nil
                     jalurSerbu, cekJalur = nil, 0
@@ -850,11 +890,24 @@ function M.baru(c)
             end
             r.anggota = sedang
             if r.fase == "kumpul" then
-                if dekat >= 4 and dekat >= .7 * n then
+                if r.semua then
+                    -- Pasukan besar butuh radius kumpul lebih lebar. Hitung ulang yang dekat dengan radius ini.
+                    local radius = math.max(480, 110 * math.sqrt(n))
+                    dekat = 0
+                    for u in pairs(sedang) do
+                        local x, _, z = sp.GetUnitPosition(u)
+                        if (x - r.kx)^2 + (z - r.kz)^2 <= radius^2 then dekat = dekat + 1 end
+                    end
+                end
+                -- Gelombang yang hampir habis waktu tetap berangkat bila separuh pasukan sudah berkumpul.
+                local telat = r.semua and frame - r.mulai > 1.5 * MENIT
+                if dekat >= 4 and dekat >= (telat and .5 or .7) * n then
                     r.fase, r.kuatAwal = "serbu", kuat
                     mulaiSerbu = mulaiSerbu + 1
-                    sp.Echo(string.format("AI tim %d: serbu markas, %d unit (%d di titik kumpul)", c.tim, n, dekat))
-                elseif frame - r.mulai > MENIT then
+                    serbuTerbesar = math.max(serbuTerbesar, n)
+                    sp.Echo(string.format("AI tim %d: serbu markas, %d unit (%d di titik kumpul)%s", c.tim, n, dekat,
+                        r.semua and " gelombang" or ""))
+                elseif frame - r.mulai > (r.semua and 2 or 1) * MENIT then
                     r.fase, r.sampai, r.anggota = "pulih", frame + MENIT, {}
                     batalKumpul = batalKumpul + 1
                     sp.Echo(string.format("AI tim %d: batal kumpul serbu, %d unit (%d di titik kumpul)", c.tim, n, dekat))
@@ -983,6 +1036,19 @@ function M.baru(c)
                 sisa[#sisa + 1] = u
             end
         end
+        if r.semua and r.fase == "kumpul" then
+            -- Gelombang: semua regu yang aktif ikut ke titik kumpul. Setelah berangkat, unit baru tidak menyusul satu-satu.
+            local tetap = {}
+            for _, u in ipairs(sisa) do
+                if reguUnit[u] then
+                    r.anggota[u] = true
+                    milik[#milik + 1] = u
+                else
+                    tetap[#tetap + 1] = u
+                end
+            end
+            sisa = tetap
+        end
         local target = r.regu and #milik or math.floor(#tempur * .8 + .5)
         while #milik < target and #sisa > 0 do
             local u = table.remove(sisa)
@@ -992,7 +1058,11 @@ function M.baru(c)
         local dx, dz = r.x - bx, r.z - bz
         local p = math.max(1, math.sqrt(dx * dx + dz * dz))
         local belokX, belokZ, kumpulX, kumpulZ, slot, sx, sz, tujuanJalur, jalurTerhalang
-        if gerak and #milik > 0 then
+        if r.semua and r.fase == "kumpul" and gerak then
+            -- Gelombang yang masih berkumpul datang dari banyak arah: jangan kunci laju semua anggota ke unit terlambat.
+            for _, u in ipairs(milik) do gerak.lepas(u) end
+        end
+        if gerak and #milik > 0 and not (r.semua and r.fase == "kumpul") then
             local kuat = 0
             for _, u in ipairs(milik) do kuat = kuat + nilaiUnit(u, sp.GetUnitDefID(u)) end
             local kumpulAwal = r.fase == "kumpul"
@@ -1076,10 +1146,13 @@ function M.baru(c)
         for _, id in ipairs(urut) do
             local g = regu[id]
             local fase = rencanaMarkas.fase
-            local serbu = rencanaMarkas.regu == id and (fase == "kumpul" or fase == "serbu")
-            local rentan = lemah(g) and not serbu
+            local serbu = (fase == "kumpul" or fase == "serbu")
+                and (rencanaMarkas.regu == id or (rencanaMarkas.semua and rencanaMarkas.anggota[g.anggota[1]]))
+            local kecil = lemah(g) and not serbu
+            -- gabungBesar (Expert): regu yang sudah cukup juga boleh menyusul regu lebih besar, ala merge BARb.
+            local rentan = kecil or (c.tingkat.gabungBesar and not serbu)
             local aman = panas(g.cx, g.cz) < math.max(120, g.kuat * .6)
-            lemahSejak[id] = rentan and (lemahSejak[id] or frame) or nil
+            lemahSejak[id] = kecil and (lemahSejak[id] or frame) or nil
             local susul = susulRegu[id]
             local penerima = susul and regu[susul.id]
             if susul and (not rentan or not aman or not regu[susul.id] or susulRegu[susul.id]
@@ -1092,7 +1165,7 @@ function M.baru(c)
                     local b = regu[lain]
                     local d = (b.cx - g.cx)^2 + (b.cz - g.cz)^2
                     if lain ~= id and not susulRegu[lain] and (b.kuat > g.kuat or (b.kuat == g.kuat and lain < id))
-                        and d <= math.min(1300, g.lambat * 26)^2
+                        and d <= math.min(kecil and 1300 or c.tingkat.gabungJarak or 1300, g.lambat * 26)^2
                         and panas(b.cx, b.cz) < (g.kuat + b.kuat) * .6 then
                         local nilai = d / math.max(1, b.kuat)
                         if not skor or nilai < skor then kandidat, skor = lain, nilai end
@@ -1121,7 +1194,7 @@ function M.baru(c)
                     local k = string.format("susul%d:%d:%d", susul.id, math.floor(b.cx / 160), math.floor(b.cz / 160))
                     for _, u in ipairs(g.anggota) do perintahPosisi(u, CMD.FIGHT, b.cx, b.cz, k) end
                 end
-            elseif rentan and aman and not menerima[id] and frame - lemahSejak[id] >= 22 * Game.gameSpeed then
+            elseif kecil and aman and not menerima[id] and frame - lemahSejak[id] >= 22 * Game.gameSpeed then
                 for _, u in ipairs(g.anggota) do
                     reguUnit[u] = nil
                     perintahPosisi(u, CMD.FIGHT, rx, rz, "kembaliSiap")
@@ -1134,6 +1207,18 @@ function M.baru(c)
             end
         end
         return aktif
+    end
+
+    local function catatReguBot(aktif)
+        local aktual = {}
+        for _, u in ipairs(aktif) do
+            local id = reguUnit[u]
+            if id then
+                aktual[id] = aktual[id] or {}
+                aktual[id][#aktual[id] + 1] = u
+            end
+        end
+        balaBot.catatan(aktual)
     end
 
     -- Regu utama menunggu bala bantuan yang sudah tiba. Setelah berangkat, tugasnya tetap sama saat sasaran berubah.
@@ -1157,13 +1242,11 @@ function M.baru(c)
                 g.anggota[#g.anggota + 1] = u
             else
                 cadangan[#cadangan + 1] = u
-                if (rx - x)^2 + (rz - z)^2 <= 380^2 then
-                    siap[#siap + 1] = u
-                    daya = daya + nilaiUnit(u, sp.GetUnitDefID(u))
-                end
             end
         end
         if bela and (bela.x - rx)^2 + (bela.z - rz)^2 < 1500^2 then
+            balaBot.bertahan()
+            catatReguBot(tempur)
             return tempur, #cadangan, "bertahan"
         end
 
@@ -1173,12 +1256,31 @@ function M.baru(c)
             g.cx, g.cz = g.x / g.n, g.z / g.n
         end
         local berangkat = gabungRegu(regu, urut, frame, rx, rz)
+        local ikut = balaBot.atur(regu, urut, cadangan, frame,
+            function(id, g)
+                return reguUnit[g.anggota[1]] == id and not susulRegu[id] and panas(g.cx, g.cz) < g.kuat * .6
+            end,
+            gerak.jalurPenguat,
+            function(u, x, z, id)
+                local kunci = string.format("balaBot%d:%d:%d", id, math.floor(x / 120), math.floor(z / 120))
+                perintahPosisi(u, CMD.MOVE, x, z, kunci)
+            end,
+            function(u, id) reguUnit[u], tujuanUnit[u] = id, nil end,
+            berangkat)
+        for _, u in ipairs(cadangan) do
+            if not ikut[u] then
+                local x, _, z = sp.GetUnitPosition(u)
+                if (rx - x)^2 + (rz - z)^2 <= 380^2 then
+                    siap[#siap + 1] = u
+                    daya = daya + nilaiUnit(u, sp.GetUnitDefID(u))
+                end
+            end
+        end
         sejakSiap = #siap >= 3 and (sejakSiap or frame) or nil
         local cukup = c.tingkat.kekuatanRegu
         local tekanan = panas(rx, rz)
         local ambang = math.max(cukup, math.min(cukup * 2.4, math.max(ancamanDepan * .7, tekanan) * .85))
         local cukupLama = sejakSiap and frame - sejakSiap >= 55 * Game.gameSpeed
-        local ikut, jumlahIkut = {}, 0
         local tujuan, dekat
         if #siap > 0 then
             for _, id in ipairs(urut) do
@@ -1205,12 +1307,13 @@ function M.baru(c)
                 reguUnit[u], tujuanUnit[u], ikut[u] = tujuan, nil, true
                 berangkat[#berangkat + 1] = u
             end
-            jumlahIkut = #siap
             sejakSiap = nil
         end
 
+        local sisa = 0
         for i, u in ipairs(cadangan) do
             if not ikut[u] then
+                sisa = sisa + 1
                 local geser = ((i - 1) % 7 - 3) * 60
                 local mundur = math.floor((i - 1) / 7) * 64
                 local x, z = rx - arahZ * geser - arahX * mundur, rz + arahX * geser - arahZ * mundur
@@ -1219,7 +1322,7 @@ function M.baru(c)
                 perintahPosisi(u, CMD.FIGHT, x, z, "siap" .. i)
             end
         end
-        local sisa = #cadangan - jumlahIkut
+        catatReguBot(berangkat)
         return berangkat, sisa, sisa > 0 and "kumpul" or (#berangkat > 0 and "serang" or "siap")
     end
 
@@ -1486,11 +1589,12 @@ function M.baru(c)
                 pengintai and 1 or 0, cadangan, nomorRegu)
             o.laporan = o.laporan .. string.format(" gabungRegu=%d balaRegu=%d kembaliRegu=%d",
                 gabungSelesai, tambahRegu, kembaliRegu)
+            o.laporan = o.laporan .. " " .. balaBot.laporan()
         end
         if gerak then
             o.laporan = o.laporan .. " " .. gerak.laporan() .. string.format(
-                " formasiTembak=%d slotTembak=%d mulaiSerbu=%d batalKumpul=%d tugasArtileri=%d bukaJalur=%d gantiJalur=%d gantiMarkas=%d gerakRaid=%d",
-                jumlahFormasi, jumlahSlotTembak, mulaiSerbu, batalKumpul, tugasArtileri, bukaJalur, gantiJalur, gantiMarkas, gerakRaid)
+                " formasiTembak=%d slotTembak=%d mulaiSerbu=%d serbuTerbesar=%d batalKumpul=%d tugasArtileri=%d bukaJalur=%d gantiJalur=%d gantiMarkas=%d gerakRaid=%d",
+                jumlahFormasi, jumlahSlotTembak, mulaiSerbu, serbuTerbesar, batalKumpul, tugasArtileri, bukaJalur, gantiJalur, gantiMarkas, gerakRaid)
         end
     end
 

@@ -1,5 +1,6 @@
 -- Statistik dari daftar aktif V2. Jarak, laju dan tapak dikonversi di sini.
--- ✅ user 2026-11-27: "infantry dan roket, range tembaknya sama kaya medium tank" -> Burst Carbine dan Rocket Launcher 38 m (= meriam_medium 304 elmo).
+-- ✅ user 2026-11-27: "infantry dan roket, range tembaknya sama kaya medium tank" -> 38 m. Diganti ✅ user 2026-12-04
+-- ("gua pilih versi bar penuh"): Burst Carbine dan Rocket Launcher 26 m (208 elmo, ±70% meriam_medium 304 elmo).
 local records = {
     tank_ringan = {
         nama = "Light Tank", peran = "Fast raider against exposed economy",
@@ -38,18 +39,32 @@ local records = {
         senjata = {nama = "Barrage Howitzer", damage = 75, laras = 3, selang = 1, jeda = 5, jarak = 160,
             laju = 40, area = 8, sebaran = 8, artileri = true, debu = true},
     },
+    -- ✅ User 2026-12-04 ("gua pilih versi bar penuh"): robot jadi glass cannon ala BAR. Jarak tembak ±70% Medium Tank
+    -- (38 -> 26 m, menggantikan keputusan 2026-11-27), DPS per besi jauh di atas tank, tanpa pengurang lawan tank berat
+    -- dan bangunan. Acuan BAR: Pawn/Grunt ±1,7 DPS/besi dan 6,5–6,9 HP/besi vs Stout/Brute 0,35 DPS/besi dan 8–8,5 HP/besi.
+    -- 🟡 Angka awal Claude, dikalibrasi lewat duel terkontrol (.cache/duel-robot).
     robot_infanteri = {
         nama = "Infantry Robot", peran = "Burst-fire infantry",
-        hp = 120, besi = 40, energi = 112, detik = 5, laju = 4, aksel = 10, putar = 400, los = 35,
+        hp = 130, besi = 40, energi = 112, detik = 5, laju = 4, aksel = 10, putar = 400, los = 35,
         tapak = {1, 1}, collider = {10, 14, 10}, robot = true,
-        senjata = {nama = "Burst Carbine", damage = 8, jeda = 2, laras = 4, jarak = 38, laju = 120, bidik = .8, kecil = true},
+        senjata = {nama = "Burst Carbine", damage = 15, jeda = 2, laras = 4, jarak = 26, laju = 120, bidik = .8, kecil = true,
+            lawanBerat = 1, lawanBangunan = 1},
     },
     robot_roket = {
         nama = "Rocket Robot", peran = "Anti-armor infantry",
-        hp = 110, besi = 70, energi = 225, detik = 7, laju = 3.6, aksel = 8, putar = 360, los = 35,
+        hp = 220, besi = 70, energi = 225, detik = 7, laju = 3.6, aksel = 8, putar = 360, los = 35,
         tapak = {1, 1}, collider = {12, 16, 12}, robot = true,
-        senjata = {nama = "Rocket Launcher", damage = 45, jeda = 2.5, jarak = 38, laju = 45,
-            lawanBerat = 1.25, area = 2, roket = true, bidik = .7},
+        senjata = {nama = "Rocket Launcher", damage = 80, jeda = 2.5, jarak = 26, laju = 45,
+            lawanBerat = 1.25, lawanBangunan = 1.2, area = 2, roket = true, bidik = .7},
+    },
+    -- ✅ User 2026-12-06 ("lanjut" setelah usulan statistik): Marksman Robot, skirmisher F1. Menghukum unit 26–38 m
+    -- dari luar jangkauan; kalah dari raider yang berhasil mendekat. Model: docs/robot-skirmisher-fraksi-1.md.
+    robot_skirmisher = {
+        nama = "Marksman Robot", peran = "Long-range precision skirmisher",
+        hp = 170, besi = 90, energi = 300, detik = 9, laju = 3.4, aksel = 8, putar = 300, los = 48,
+        tapak = {1, 1}, collider = {10, 16, 10}, robot = true, kerucut = 180,
+        senjata = {nama = "Coil Rifle", damage = 110, jeda = 3.2, jarak = 48, laju = 160, bidik = .9, kecil = true,
+            lawanBerat = .8, lawanBangunan = .6},
     },
 }
 
@@ -70,6 +85,7 @@ for key, r in pairs(records) do
     local damage = w.area and {default = w.damage * 1.2, berat = w.damage, bangunan = w.damage * 1.2}
         or {default = w.damage, berat = w.damage * .6, bangunan = w.damage * .5}
     if w.lawanBerat then damage.berat = w.damage * w.lawanBerat end
+    if w.lawanBangunan then damage.bangunan = w.damage * w.lawanBangunan end
     weapons[weaponkey] = {
         name = w.nama, weaponType = w.roket and "MissileLauncher" or "Cannon", turret = true,
         range = w.jarak * skala, weaponVelocity = w.laju * skala * (w.artileri and 1.6 or 1), reloadtime = w.jeda,
@@ -112,7 +128,7 @@ for key, r in pairs(records) do
     local slot = {name = weaponkey, onlytargetcategory = "DARAT"}
     if r.tetap or (r.robot and not w.roket) then
         -- Kerucut Recoil dihitung 3D. Script membatasi yaw terpisah.
-        slot.mainDir, slot.maxAngleDif = "0 0 1", w.artileri and 110 or (r.tetap and 48 or 40)
+        slot.mainDir, slot.maxAngleDif = "0 0 1", r.kerucut or (w.artileri and 110 or (r.tetap and 48 or 40))
     end
     units[key] = {
         name = r.nama, description = r.peran, objectname = stem .. ".glb",

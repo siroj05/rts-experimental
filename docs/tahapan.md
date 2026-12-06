@@ -64,6 +64,12 @@ Regresi: `uji_kontrol.py` 7/7 lulus, `uji_balance.py --seed 1` 7/7 lulus.
 
 ## Tahap 6–10 (2026-11-24)
 
+- ✅ **Bala bantuan regu bot (2026-12-04).** Robot Factory AI mengisi kekurangan Infantry/Rocket pada regu aktif. Bot cadangan memakai rute yang lolos pemeriksaan ancaman dan masuk regu setelah tiba. [Cara kerja dan uji](ai-bala-bot.md).
+
+- ✅ **Produksi Riot dan Anti-Swarm oleh AI (2026-12-04).** Kedua fraksi merespons nilai besi Infantry/Rocket yang terlihat. Riot juga mendapat bobot melawan raider. Sepuluh uji keputusan lulus. Ronde Expert 4v4 selama 30 menit menghasilkan 8 Riot dan 3 Anti-Swarm. [Logika dan statistik](produksi-ai-anti-gerombolan.md).
+
+- ✅ **Anti-Swarm Robot F1 dan F2 (2026-12-04).** Aktif di Robot Factory untuk pemain. Uji grafis memeriksa antrean HUD, keluarnya unit, animasi jalan, bidik dari pinggang, moncong saat menembak, dan bangkai. F1 140 peluru dan F2 100 peluru dalam 10 detik. Prioritas produksi robot AI tetap Infantry dan Rocket Robot. [Integrasi dan tangkapan](kalibrasi-anti-swarm.md#integrasi-recoil).
+
 - ✅ **AI membangun Iron Converter (2026-12-01, user meminta logika ala BAR):** kedua fraksi memprioritaskan energi dan ekspansi ekstraktor. AI menambah konverter saat stok energi dan proyeksi surplus mencukupi, dengan batas dua proyek sekaligus. Konverter AI menggunakan cadangan 1.950 energi dan mendukung hasil parsial. [Angka dan uji Expert 4v4](serah-terima.md#2026-12-01-codex--ai-membangun-iron-converter).
 
 - ✅ **Iron Converter Fraksi 1 (2026-12-01, user meminta pemasangan):** tersedia di menu Build Engineer Bot dan memakai aturan konversi F2. Uji grafis pada kedua fraksi lulus. [Integrasi dan bukti](konverter-besi-fraksi-1.md#integrasi-recoil).
@@ -86,6 +92,7 @@ Regresi: `uji_kontrol.py` 7/7 lulus, `uji_balance.py --seed 1` 7/7 lulus.
 - ✅ Benturan tanah artileri 2× dari demo Blender sudah masuk Recoil. Kilat 0,125 detik, atlas debu, 1.860 pasir dan 320 gumpalan. Uji visual Fraksi 1, Fraksi 2, dan meriam kontrol di Central Hill selesai. [Catatan dan hasil uji](demo-hit-tanah.md#pemasangan-ke-recoil).
 
 **8. UI.**
+- ✅ **Jarak konvoi Medium Tank (2026-12-03).** Kedua fraksi memakai jarak pemisah Recoil yang dikalibrasi dari badan tank. Seluruh 12 uji pasangan mencatat nol irisan kotak badan. Sebanyak 50/50 dan 200/200 unit melewati celah 8 m dengan waktu antre lebih panjang. [Uji dan tangkapan](serah-terima.md#2026-12-03-codex--jarak-antar-medium-tank-saat-konvoi).
 - ✅ Klik kanan biasa membagi tujuan grup ke dalam barisan atas permintaan user (2026-11-30). Ctrl menjaga susunan dan batas kecepatan, Alt membentuk formasi bawaan di tujuan, dan drag menggambar garis atau kurva dengan penanda slot. [Uji slot dan kontrol](serah-terima.md#2026-11-30-codex--formasi-otomatis-pada-klik-kanan).
 - ✅ QTPFS aktif atas permintaan user (2026-11-30). Uji A/B Central Hill dengan satu Move per grup meloloskan 50/50 dan 200/200 unit melewati bukit pada kedua mesin. Untuk grup 200, 90% unit menyeberang pada 39,1 detik simulasi dengan QTPFS dan 44,0 detik dengan HAPFS. [Metode, kepadatan di tujuan, dan bukti](serah-terima.md#2026-11-30-codex--qtpfs-untuk-gerak-rombongan).
 - ✅ Setelan benturan BAR aktif atas permintaan user (2026-11-30). Uji satu celah 8 m meloloskan 50/50 dan 200/200 unit. Pada 200 unit, setelan BAR membutuhkan 44,1 detik untuk melewatkan 90% rombongan, dibanding 35,8 detik dengan benturan bawaan. Uji rally lulus. [Hasil uji koridor](serah-terima.md#2026-11-30-codex--benturan-antarunit-ala-bar).

@@ -23,6 +23,16 @@ VFS.Include("gamedata/unit/heavy_tank.lua")(units, weapons, movement)
 table.insert(fraksi.armor.berat, "heavy_tank")
 -- Fraksi 2: salinan def Fraksi 1 dengan model Fraksi 2 (gamedata/fraksi2.lua).
 local padananF2 = VFS.Include("gamedata/fraksi2.lua")(units, weapons, movement, fraksi.armor)
+VFS.Include("gamedata/unit/robot_anti_swarm.lua")(units, weapons, movement, fraksi.armor)
+padananF2.robot_anti_swarm_f2 = "robot_anti_swarm"
+-- Marksman Robot (skirmisher) khusus Fraksi 1. Ditambahkan setelah fraksi2.lua supaya tidak ikut ke pabrik F2.
+table.insert(units.pabrik_robot.buildOptions, "robot_skirmisher")
+
+-- Ruang pemisah antarkendaraan dalam elmo, dikalibrasi dari panjang lambung Medium Tank.
+-- Recoil memakai nilai terbesar dari kedua unit. Beri ruang ekstra pada Medium Tank saja.
+units.medium_tank.separationdistance = 18
+units.medium_tank_f2.separationdistance = 32
+
 local konverterBesi = VFS.Include("gamedata/unit/konverter_besi.lua")
 units.konverter_besi = konverterBesi(1)
 units.konverter_besi_f2 = konverterBesi(2)
@@ -100,6 +110,8 @@ if skenario == "kapur" then
     e.makesMetal = 1.5
     e.description = "Place on an iron deposit. Produces 1.5 iron per second"
 end
+
+VFS.Include("gamedata/unit/riot_tank.lua")(units, weapons, fraksi.armor, padananF2)
 
 -- Unit tidak terlempar oleh ledakan (✅ user 2026-11-26: "unit ga bisa terlempar"). Impuls Recoil
 -- (impulseFactor bawaan 1) bisa melontarkan unit ringan. Damage tetap utuh.

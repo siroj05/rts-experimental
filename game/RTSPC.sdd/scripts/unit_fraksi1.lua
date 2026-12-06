@@ -20,7 +20,12 @@ if not distant then
     tembakMin, tembakMax = math.min(tembakMin, math.rad(-25)), math.max(tembakMax, math.rad(35))
 end
 local map = sp.GetUnitPieceMap(unitID)
-local turret = map.turret and piece("turret")
+local torso = rig.putar_badan
+local turret = torso and piece(torso.bagian) or map.turret and piece("turret")
+local yawMin, yawMax
+if torso then
+    yawMin, yawMax = math.rad(torso.min_deg), math.rad(torso.max_deg)
+end
 -- Meriam tetap (Tank Destroyer): skrip memutar badan yang diam ke sasaran dan baru menembak setelah lurus ±3°.
 -- Tanpa ini peluru keluar 10-12° menyimpang dari arah laras (uji 2026-11-25).
 local tetap = not distant and not turret and #def.weapons > 0
@@ -83,6 +88,28 @@ local function track(side, travel)
         else Spin(roda[1], x_axis, omega / roda[2], 0) end
     end
     side.omega = omega
+end
+
+local ban = {}
+for i, data in ipairs(rig.ban or {}) do
+    ban[i] = {putar = piece(data.roda), kemudi = data.kemudi and piece(data.kemudi),
+        radius = data.radius, x = data.x, z = data.z, batas = math.rad(data.batas or 0), omega = 0}
+end
+
+local function gulirBan(laju, sudut)
+    for _, roda in ipairs(ban) do
+        local jarak = laju - sudut * roda.x
+        local omega = math.abs(jarak) > .002 and jarak * Game.gameSpeed / roda.radius or 0
+        if omega ~= roda.omega then
+            if omega == 0 then StopSpin(roda.putar, x_axis, 0)
+            else Spin(roda.putar, x_axis, omega, 0) end
+            roda.omega = omega
+        end
+        if roda.kemudi then
+            local yaw = math.abs(jarak) > .002 and math.atan(sudut * roda.z / jarak) or 0
+            Turn(roda.kemudi, y_axis, math.max(-roda.batas, math.min(roda.batas, yaw)), math.rad(150))
+        end
+    end
 end
 
 local walk = rig.langkah
@@ -167,6 +194,9 @@ local function gerak()
             local turn = ((heading - lastHeading + 32768) % 65536 - 32768) * (2 * math.pi / 65536)
             track(sides.kiri, roll - turn * sides.kiri.gauge)
             track(sides.kanan, roll + turn * sides.kanan.gauge)
+        elseif #ban > 0 then
+            local turn = ((heading - lastHeading + 32768) % 65536 - 32768) * (2 * math.pi / 65536)
+            gulirBan(dx * fx + dz * fz, turn)
         else
             local step = math.sqrt(dx * dx + dz * dz)
             local before = weight
@@ -228,6 +258,7 @@ function script.AimWeapon(weapon, heading, pitch)
     end
     local min = math.rad(rig.min or -20)
     local max = math.rad(rig.max or 30)
+    if torso and (heading < yawMin or heading > yawMax) then return false end
     if turret then Turn(turret, y_axis, heading, turretSpeed) end
     if barrel then Turn(barrel, x_axis, elevasiLaras(math.max(min, math.min(max, pitch))), barrelSpeed) end
     if not aimWatch and (turret or barrel) then
@@ -249,20 +280,28 @@ if tembakSaatDiam then
     end
 end
 
--- Rig dengan recoil = {piece, jarak} memundurkan piece itu saja (Medium Artillery F1: tabung, selongsong
--- di laras diam). Tanpa itu seluruh laras mundur 1,6 elmo seperti sebelumnya.
-local recoilPiece = rig.recoil and piece(rig.recoil.piece) or barrel
-local recoilJarak = rig.recoil and rig.recoil.jarak or 1.6
-local function recoil()
-    Signal(2)
-    SetSignalMask(2)
+-- Dua laras bergantian punya thread hentakan sendiri agar laras lain tetap bisa pulih.
+local hentakan = rig.recoil or {}
+local recoilPieces = {}
+if hentakan.pieces then
+    for i, nama in ipairs(hentakan.pieces) do recoilPieces[i] = piece(nama) end
+else
+    recoilPieces[1] = hentakan.piece and piece(hentakan.piece) or barrel
+end
+local recoilJarak = hentakan.jarak or 1.6
+local recoilPulih = hentakan.pulih or 7.5
+local function recoil(recoilPiece, signal)
+    Signal(signal)
+    SetSignalMask(signal)
     Move(recoilPiece, z_axis, -recoilJarak, recoilJarak * 17.5)
     WaitForMove(recoilPiece, z_axis)
-    Move(recoilPiece, z_axis, 0, recoilJarak * 7.5)
+    Move(recoilPiece, z_axis, 0, recoilJarak * recoilPulih)
 end
 
 function script.Shot()
-    if recoilPiece then StartThread(recoil) end
+    local recoilIndex = #recoilPieces > 1 and muzzleIndex or 1
+    local recoilPiece = recoilPieces[recoilIndex]
+    if recoilPiece then StartThread(recoil, recoilPiece, 2 ^ recoilIndex) end
     if gantiTiapTembak then gantiMoncong() end
 end
 
